@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
-import { CourseStatus, UserRole } from "~/db/schema";
+import { CourseStatus, NotificationKind, UserRole } from "~/db/schema";
+import { listUnread } from "~/lib/notifications/notifications.server";
 import { changeCourseStatus } from "./course-status.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
@@ -120,5 +121,145 @@ describe("changeCourseStatus", () => {
     expect(
       changeCourseStatus(db, 9999, CourseStatus.Archived, platformAdmin.id)
     ).toBeNull();
+  });
+});
+
+describe("changeCourseStatus notifies about archiving", () => {
+  const NOW = new Date(2026, 9, 6, 12, 0, 0);
+
+  function enrollStudent(name: string, email: string) {
+    const student = db
+      .insert(schema.users)
+      .values({ name, email, role: UserRole.Student })
+      .returning()
+      .get();
+    db.insert(schema.enrollments)
+      .values({ userId: student.id, courseId: base.course.id })
+      .run();
+    return student;
+  }
+
+  it("tells every Student enrolled on the course that it was Archived", () => {
+    const mia = enrollStudent("Mia Chen", "mia@example.com");
+    const sam = enrollStudent("Sam Ortiz", "sam@example.com");
+
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Archived,
+      base.instructor.id,
+      NOW
+    );
+
+    for (const student of [mia, sam]) {
+      expect(listUnread(db, student.id)).toEqual([
+        expect.objectContaining({
+          kind: NotificationKind.CourseArchived,
+          important: true,
+          createdAt: NOW.toISOString(),
+          text: [
+            { text: "Test Course", bold: true },
+            { text: " has been archived" },
+          ],
+          actionLabel: "Open course",
+          link: "/courses/test-course",
+        }),
+      ]);
+    }
+  });
+
+  it("tells the Instructor which Platform Admin archived their course", () => {
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Archived,
+      platformAdmin.id,
+      NOW
+    );
+
+    expect(listUnread(db, base.instructor.id)).toEqual([
+      expect.objectContaining({
+        kind: NotificationKind.CourseArchivedByPlatformAdmin,
+        important: true,
+        createdAt: NOW.toISOString(),
+        text: [
+          { text: "Pat Admin", bold: true },
+          { text: " archived your course " },
+          { text: "Test Course", bold: true },
+        ],
+        link: `/instructor/${base.course.id}`,
+      }),
+    ]);
+  });
+
+  it("does not tell the Instructor about archiving their own course", () => {
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Archived,
+      base.instructor.id,
+      NOW
+    );
+
+    expect(listUnread(db, base.instructor.id)).toEqual([]);
+  });
+
+  it("tells nobody when a course is un-archived", () => {
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Archived,
+      platformAdmin.id,
+      NOW
+    );
+    const mia = enrollStudent("Mia Chen", "mia@example.com");
+
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Published,
+      platformAdmin.id,
+      NOW
+    );
+
+    expect(listUnread(db, mia.id)).toEqual([]);
+    expect(listUnread(db, base.instructor.id)).toHaveLength(1);
+  });
+
+  it("tells nobody again when an Archived course is saved as Archived", () => {
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Archived,
+      platformAdmin.id,
+      NOW
+    );
+    const mia = enrollStudent("Mia Chen", "mia@example.com");
+
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Archived,
+      platformAdmin.id,
+      NOW
+    );
+
+    expect(listUnread(db, mia.id)).toEqual([]);
+    expect(listUnread(db, base.instructor.id)).toHaveLength(1);
+  });
+
+  it("does not tell Students about other status changes", () => {
+    const mia = enrollStudent("Mia Chen", "mia@example.com");
+
+    changeCourseStatus(
+      db,
+      base.course.id,
+      CourseStatus.Draft,
+      platformAdmin.id,
+      NOW
+    );
+
+    expect(listUnread(db, mia.id)).toEqual([]);
+    expect(listUnread(db, base.instructor.id)).toEqual([]);
   });
 });

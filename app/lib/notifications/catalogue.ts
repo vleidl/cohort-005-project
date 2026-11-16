@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { NotificationKind } from "~/db/schema";
+import { MAX_RATING } from "~/lib/ratings";
 import { formatPrice } from "~/lib/utils";
+import { commentAnchor } from "~/lib/comments";
 
 // ─── The kind catalogue ───
 // Everything Cadence knows about each Notification kind lives here, in code,
@@ -145,10 +147,72 @@ const refundRequestDeclinedSchema = z.object({
   decisionNote: z.string().nullable(),
 });
 
+const firstLessonVideoSchema = z.object({
+  lessonId: z.number().int(),
+  lessonTitle: z.string(),
+  courseSlug: z.string(),
+  courseTitle: z.string(),
+});
+
+const firstCourseRatingSchema = z.object({
+  courseTitle: z.string(),
+  /** Whole stars, MIN_RATING to MAX_RATING. */
+  rating: z.number().int(),
+});
+
+const courseArchivedSchema = z.object({
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+});
+
+const courseArchivedByPlatformAdminSchema = z.object({
+  platformAdminName: z.string(),
+  courseTitle: z.string(),
+  courseId: z.number().int(),
+});
+
+const seatClaimedSchema = z.object({
+  studentName: z.string(),
+  courseTitle: z.string(),
+  /** Claimed Seats on the Team Licence, this claim included. */
+  claimedSeats: z.number().int(),
+  totalSeats: z.number().int(),
+});
+
+const lastUnclaimedSeatClaimedSchema = z.object({
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+  totalSeats: z.number().int(),
+});
+
+const commentReplySchema = z.object({
+  replierName: z.string(),
+  lessonTitle: z.string(),
+  courseSlug: z.string(),
+  lessonId: z.number().int(),
+  /** The Reply's own Comment id, for its anchor on the lesson page. */
+  replyId: z.number().int(),
+});
+
+const newQuestionSchema = z.object({
+  askerName: z.string(),
+  lessonTitle: z.string(),
+});
+
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
   [K.RefundRequestApproved]: z.infer<typeof refundRequestApprovedSchema>;
   [K.RefundRequestDeclined]: z.infer<typeof refundRequestDeclinedSchema>;
+  [K.FirstLessonVideo]: z.infer<typeof firstLessonVideoSchema>;
+  [K.FirstCourseRating]: z.infer<typeof firstCourseRatingSchema>;
+  [K.CourseArchived]: z.infer<typeof courseArchivedSchema>;
+  [K.CourseArchivedByPlatformAdmin]: z.infer<
+    typeof courseArchivedByPlatformAdminSchema
+  >;
+  [K.SeatClaimed]: z.infer<typeof seatClaimedSchema>;
+  [K.LastUnclaimedSeatClaimed]: z.infer<typeof lastUnclaimedSeatClaimedSchema>;
+  [K.CommentReply]: z.infer<typeof commentReplySchema>;
+  [K.NewQuestion]: z.infer<typeof newQuestionSchema>;
 };
 
 /** The kinds that can be created so far. */
@@ -196,13 +260,15 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       };
     }
     const data = parsed.data;
+    const purchaseKind = PURCHASE_KIND_LABELS[data.purchaseKind];
     return {
       text: [
         { text: data.buyerName, bold: true },
         { text: ` asked for a ${formatPrice(data.amountPaid)} refund for ` },
         { text: data.courseTitle, bold: true },
-        { text: ` (${PURCHASE_KIND_LABELS[data.purchaseKind]})` },
+        { text: ` (${purchaseKind})` },
       ],
+      emailSentence: `${data.buyerName} asked for a ${formatPrice(data.amountPaid)} refund for "${data.courseTitle}" (${purchaseKind}).`,
       actionLabel: "Decide",
       link,
     };
@@ -260,6 +326,110 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
         : undefined,
     };
   },
+
+  [K.FirstLessonVideo]: renderFirstLessonVideo,
+  [K.FirstCourseRating]: renderFirstCourseRating,
+
+  [K.CourseArchived]: (raw) => {
+    const parsed = courseArchivedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "A course you're enrolled on has been archived" }],
+        actionLabel: "Open course",
+        link: "/courses",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.courseTitle, bold: true },
+        { text: " has been archived" },
+      ],
+      emailSentence: `"${data.courseTitle}" has been archived.`,
+      emailExtraLine:
+        "It's no longer listed on Cadence, but you're still enrolled and can still watch it.",
+      actionLabel: "Open course",
+      link: `/courses/${data.courseSlug}`,
+    };
+  },
+
+  [K.CourseArchivedByPlatformAdmin]: (raw) => {
+    const parsed = courseArchivedByPlatformAdminSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Cadence archived one of your courses" }],
+        actionLabel: "Open course editor",
+        link: "/instructor",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.platformAdminName, bold: true },
+        { text: " archived your course " },
+        { text: data.courseTitle, bold: true },
+      ],
+      emailSentence: `${data.platformAdminName} (Cadence) archived your course "${data.courseTitle}".`,
+      emailExtraLine:
+        "It's no longer listed; enrolled Students can still watch it.",
+      actionLabel: "Open course editor",
+      link: `/instructor/${data.courseId}`,
+    };
+  },
+
+  [K.SeatClaimed]: (raw) => {
+    const link = "/team";
+    const actionLabel = "View team";
+    const parsed = seatClaimedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "A Student claimed a Seat on your Team Licence" }],
+        actionLabel,
+        link,
+      };
+    }
+    const data = parsed.data;
+    const count = `(${data.claimedSeats} of ${data.totalSeats})`;
+    return {
+      text: [
+        { text: data.studentName, bold: true },
+        { text: " claimed a Seat on " },
+        { text: data.courseTitle, bold: true },
+        { text: ` ${count}` },
+      ],
+      emailSentence: `${data.studentName} claimed a Seat on "${data.courseTitle}" ${count}.`,
+      actionLabel,
+      link,
+    };
+  },
+
+  [K.LastUnclaimedSeatClaimed]: (raw) => {
+    const actionLabel = "Buy more Seats";
+    const parsed = lastUnclaimedSeatClaimedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "The last Seat on your Team Licence was claimed" }],
+        actionLabel,
+        link: "/team",
+      };
+    }
+    const data = parsed.data;
+    const count = `(${data.totalSeats} of ${data.totalSeats})`;
+    return {
+      text: [
+        { text: "The last Seat on " },
+        { text: data.courseTitle, bold: true },
+        { text: ` was claimed ${count}` },
+      ],
+      emailSentence: `The last Seat on "${data.courseTitle}" was claimed ${count}.`,
+      emailExtraLine: `All ${data.totalSeats} Seats are now claimed.`,
+      actionLabel,
+      link: `/courses/${data.courseSlug}/purchase?mode=team`,
+    };
+  },
+
+  [K.CommentReply]: renderCommentReply,
+  [K.NewQuestion]: renderNewQuestion,
 };
 
 /** "Your refund request for <course> was <decision>", shared by both decisions. */
@@ -292,6 +462,98 @@ function refundDecisionRow(
     emailSentence: `Your refund request for "${data.courseTitle}" was ${decision}.`,
     actionLabel: "View course",
     link: `/courses/${data.courseSlug}`,
+  };
+}
+
+function renderCommentReply(raw: unknown): RenderedNotification {
+  const parsed = commentReplySchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "Someone replied to your comment" }],
+      actionLabel: "View reply",
+      link: "/",
+    };
+  }
+  const data = parsed.data;
+  return {
+    text: [
+      { text: data.replierName, bold: true },
+      { text: " replied to your comment on " },
+      { text: data.lessonTitle, bold: true },
+    ],
+    emailSentence: `${data.replierName} replied to your comment on "${data.lessonTitle}".`,
+    actionLabel: "View reply",
+    link: `/courses/${data.courseSlug}/lessons/${data.lessonId}#${commentAnchor(data.replyId)}`,
+  };
+}
+
+function renderNewQuestion(raw: unknown): RenderedNotification {
+  const link = "/instructor/questions";
+  const parsed = newQuestionSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "Someone asked a question" }],
+      actionLabel: "Answer",
+      link,
+    };
+  }
+  const data = parsed.data;
+  return {
+    text: [
+      { text: data.askerName, bold: true },
+      { text: " asked a question on " },
+      { text: data.lessonTitle, bold: true },
+    ],
+    emailSentence: `${data.askerName} asked a question on "${data.lessonTitle}".`,
+    actionLabel: "Answer",
+    link,
+  };
+}
+
+function renderFirstCourseRating(raw: unknown): RenderedNotification {
+  const link = "/instructor/analytics";
+  const parsed = firstCourseRatingSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "Your course got its first rating" }],
+      actionLabel: "View",
+      link,
+    };
+  }
+  const data = parsed.data;
+  const filled = Math.min(Math.max(data.rating, 0), MAX_RATING);
+  const stars = "★".repeat(filled) + "☆".repeat(MAX_RATING - filled);
+  return {
+    text: [
+      { text: data.courseTitle, bold: true },
+      { text: ` got its first rating: ${stars}` },
+    ],
+    emailSentence: `"${data.courseTitle}" got its first rating: ${filled} out of ${MAX_RATING}.`,
+    actionLabel: "View",
+    link,
+  };
+}
+
+function renderFirstLessonVideo(raw: unknown): RenderedNotification {
+  const parsed = firstLessonVideoSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "A lesson in your course now has a video" }],
+      actionLabel: "Watch",
+      link: "/dashboard",
+    };
+  }
+  const data = parsed.data;
+  return {
+    text: [
+      { text: data.lessonTitle, bold: true },
+      { text: " in " },
+      { text: data.courseTitle, bold: true },
+      { text: " now has a video" },
+    ],
+    emailSentence: `The lesson "${data.lessonTitle}" in "${data.courseTitle}" now has a video.`,
+    actionLabel: "Watch",
+    link: `/courses/${data.courseSlug}/lessons/${data.lessonId}`,
   };
 }
 

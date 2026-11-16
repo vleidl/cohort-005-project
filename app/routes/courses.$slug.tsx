@@ -52,6 +52,7 @@ import {
 import { parseFormData } from "~/lib/validation";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
 import { findRating, rateCourse } from "~/lib/ratings.server";
+import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 import { StarRating, StarRatingInput } from "~/components/star-rating";
 
 function getCourseBySlug(slug: string) {
@@ -432,6 +433,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   rateCourse(db, currentUserId, course.id, parsed.data.rating);
+  void drainOutboxInBackground(db);
 
   return { ok: true as const, error: null };
 }

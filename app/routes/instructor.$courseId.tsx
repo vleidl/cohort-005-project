@@ -59,6 +59,7 @@ import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { parseFormData, parseParams } from "~/lib/validation";
 import { changeCourseStatus } from "~/lib/course-status.server";
+import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 
 function getUserById(id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
@@ -686,6 +687,7 @@ export async function action({ params, request }: Route.ActionArgs) {
 
   if (intent === "update-status") {
     changeCourseStatus(db, courseId, parsed.data.status, currentUserId);
+    void drainOutboxInBackground(db);
     return { success: true, field: "status" };
   }
 
