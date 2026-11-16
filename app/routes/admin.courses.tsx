@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Route } from "./+types/admin.courses";
 import { getCurrentUserId } from "~/lib/session";
 import { changeCourseStatus } from "~/lib/course-status.server";
+import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 import { parseFormData } from "~/lib/validation";
 import {
   UserRole,
@@ -138,6 +139,7 @@ export async function action({ request }: Route.ActionArgs) {
       currentUserId
     );
     if (!change) throw data("Course not found.", { status: 404 });
+    void drainOutboxInBackground(db);
     return { success: true };
   }
 

@@ -51,6 +51,11 @@ export const users = sqliteTable("users", {
   role: text("role").notNull().$type<UserRole>(),
   avatarUrl: text("avatar_url"),
   bio: text("bio"),
+  // The address Postmark marked inactive (hard bounce or spam complaint), and
+  // when. The person is unreachable by email while `email` still equals it, so
+  // changing their address makes them reachable again.
+  emailUnreachableAddress: text("email_unreachable_address"),
+  emailUnreachableAt: text("email_unreachable_at"),
   createdAt: text("created_at")
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
@@ -431,5 +436,56 @@ export const notifications = sqliteTable(
       table.createdAt
     ),
     index("notifications_subject_idx").on(table.subjectType, table.subjectId),
+  ]
+);
+
+// ─── Email outbox ───
+// One row per email copy of a Notification that is due. Written in the same
+// transaction as its Notification and sent later by the outbox sender
+// (app/lib/notifications/outbox.server.ts), so a mail failure never breaks the
+// action that caused it. The address is read, and the email rendered from the
+// Notification's kind and data, at send time.
+
+export enum EmailOutboxStatus {
+  Pending = "pending",
+  Sent = "sent",
+  /** Sending failed and will not be tried again. */
+  GivenUp = "given_up",
+  /** Not sent, because it was no longer wanted. */
+  Dropped = "dropped",
+}
+
+export enum EmailOutboxEndReason {
+  RetriesExhausted = "retries_exhausted",
+  PermanentFailure = "permanent_failure",
+  Read = "read",
+  SwitchedOff = "switched_off",
+  Unreachable = "unreachable",
+}
+
+export const emailOutbox = sqliteTable(
+  "email_outbox",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    notificationId: integer("notification_id")
+      .notNull()
+      .unique()
+      .references(() => notifications.id, { onDelete: "cascade" }),
+    status: text("status").notNull().$type<EmailOutboxStatus>(),
+    attempts: integer("attempts").notNull().default(0),
+    // When the row may next be tried. Only meaningful while pending.
+    nextAttemptAt: text("next_attempt_at").notNull(),
+    lastError: text("last_error"),
+    // Why a given-up or dropped row ended. Null while pending or once sent.
+    endReason: text("end_reason").$type<EmailOutboxEndReason>(),
+    postmarkMessageId: text("postmark_message_id"),
+    sentAt: text("sent_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    index("email_outbox_status_next_attempt_idx").on(
+      table.status,
+      table.nextAttemptAt
+    ),
   ]
 );

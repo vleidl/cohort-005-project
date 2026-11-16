@@ -120,6 +120,33 @@ const newOpenRefundRequestSchema = z.object({
   purchaseKind: purchaseKindSchema,
 });
 
+const refundRequestApprovedSchema = z.discriminatedUnion("purchaseKind", [
+  z.object({
+    purchaseKind: z.literal("individual_purchase"),
+    courseTitle: z.string(),
+    courseSlug: z.string(),
+    /** Integer cents (docs/adr/0005). */
+    amountRefunded: z.number().int(),
+  }),
+  z.object({
+    purchaseKind: z.literal("team_licence"),
+    courseTitle: z.string(),
+    courseSlug: z.string(),
+    /** Integer cents (docs/adr/0005). */
+    amountRefunded: z.number().int(),
+    /** The Seats that can no longer be claimed. */
+    unclaimedSeatCount: z.number().int(),
+  }),
+]);
+
+const refundRequestDeclinedSchema = z.object({
+  purchaseKind: purchaseKindSchema,
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+  /** The Platform Admin's note to the buyer. */
+  decisionNote: z.string().nullable(),
+});
+
 const firstLessonVideoSchema = z.object({
   lessonId: z.number().int(),
   lessonTitle: z.string(),
@@ -174,6 +201,8 @@ const newQuestionSchema = z.object({
 
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
+  [K.RefundRequestApproved]: z.infer<typeof refundRequestApprovedSchema>;
+  [K.RefundRequestDeclined]: z.infer<typeof refundRequestDeclinedSchema>;
   [K.FirstLessonVideo]: z.infer<typeof firstLessonVideoSchema>;
   [K.FirstCourseRating]: z.infer<typeof firstCourseRatingSchema>;
   [K.CourseArchived]: z.infer<typeof courseArchivedSchema>;
@@ -201,6 +230,13 @@ export type RenderedNotification = {
   actionLabel: string;
   /** Where the Notification takes its recipient. */
   link: string;
+  /**
+   * The email body's first line: the same sentence as `text`, with full
+   * context. Defaults to `text` as plain text. Never quote anyone's words.
+   */
+  emailSentence?: string;
+  /** At most one extra line in the email body, after the sentence. */
+  emailExtraLine?: string;
 };
 
 type Renderer = (data: unknown) => RenderedNotification;
@@ -224,19 +260,76 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       };
     }
     const data = parsed.data;
+    const purchaseKind = PURCHASE_KIND_LABELS[data.purchaseKind];
     return {
       text: [
         { text: data.buyerName, bold: true },
         { text: ` asked for a ${formatPrice(data.amountPaid)} refund for ` },
         { text: data.courseTitle, bold: true },
-        { text: ` (${PURCHASE_KIND_LABELS[data.purchaseKind]})` },
+        { text: ` (${purchaseKind})` },
       ],
+      emailSentence: `${data.buyerName} asked for a ${formatPrice(data.amountPaid)} refund for "${data.courseTitle}" (${purchaseKind}).`,
       actionLabel: "Decide",
       link,
     };
   },
+
+  [K.RefundRequestApproved]: (raw) => {
+    const parsed = refundRequestApprovedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Your refund request was approved" }],
+        actionLabel: "View",
+        link: "/settings",
+      };
+    }
+    const data = parsed.data;
+    const moneyLine = `We'll send your ${formatPrice(data.amountRefunded)} back to the way you paid. It can take a few days to show in your account.`;
+
+    if (data.purchaseKind === "team_licence") {
+      const seats =
+        data.unclaimedSeatCount === 1
+          ? "its 1 Unclaimed Seat can"
+          : `its ${data.unclaimedSeatCount} Unclaimed Seats can`;
+      return {
+        ...refundDecisionRow(data, "approved"),
+        emailExtraLine: `${moneyLine} The Team Licence has ended, and ${seats} no longer be claimed.`,
+      };
+    }
+
+    return {
+      ...refundDecisionRow(data, "approved"),
+      emailExtraLine: `${moneyLine} You no longer have access to the course.`,
+    };
+  },
+
+  [K.RefundRequestDeclined]: (raw) => {
+    const parsed = refundRequestDeclinedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Your refund request was declined" }],
+        actionLabel: "View",
+        link: "/settings",
+      };
+    }
+    const data = parsed.data;
+    const row = refundDecisionRow(data, "declined");
+    const stillHave =
+      data.purchaseKind === "team_licence"
+        ? "You still have the Team Licence."
+        : "You still have the course.";
+    return {
+      ...row,
+      emailSentence: `${row.emailSentence} ${stillHave}`,
+      emailExtraLine: data.decisionNote
+        ? `Reason: ${data.decisionNote}`
+        : undefined,
+    };
+  },
+
   [K.FirstLessonVideo]: renderFirstLessonVideo,
   [K.FirstCourseRating]: renderFirstCourseRating,
+
   [K.CourseArchived]: (raw) => {
     const parsed = courseArchivedSchema.safeParse(raw);
     if (!parsed.success) {
@@ -252,10 +345,14 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
         { text: data.courseTitle, bold: true },
         { text: " has been archived" },
       ],
+      emailSentence: `"${data.courseTitle}" has been archived.`,
+      emailExtraLine:
+        "It's no longer listed on Cadence, but you're still enrolled and can still watch it.",
       actionLabel: "Open course",
       link: `/courses/${data.courseSlug}`,
     };
   },
+
   [K.CourseArchivedByPlatformAdmin]: (raw) => {
     const parsed = courseArchivedByPlatformAdminSchema.safeParse(raw);
     if (!parsed.success) {
@@ -272,10 +369,14 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
         { text: " archived your course " },
         { text: data.courseTitle, bold: true },
       ],
+      emailSentence: `${data.platformAdminName} (Cadence) archived your course "${data.courseTitle}".`,
+      emailExtraLine:
+        "It's no longer listed; enrolled Students can still watch it.",
       actionLabel: "Open course editor",
       link: `/instructor/${data.courseId}`,
     };
   },
+
   [K.SeatClaimed]: (raw) => {
     const link = "/team";
     const actionLabel = "View team";
@@ -288,17 +389,20 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       };
     }
     const data = parsed.data;
+    const count = `(${data.claimedSeats} of ${data.totalSeats})`;
     return {
       text: [
         { text: data.studentName, bold: true },
         { text: " claimed a Seat on " },
         { text: data.courseTitle, bold: true },
-        { text: ` (${data.claimedSeats} of ${data.totalSeats})` },
+        { text: ` ${count}` },
       ],
+      emailSentence: `${data.studentName} claimed a Seat on "${data.courseTitle}" ${count}.`,
       actionLabel,
       link,
     };
   },
+
   [K.LastUnclaimedSeatClaimed]: (raw) => {
     const actionLabel = "Buy more Seats";
     const parsed = lastUnclaimedSeatClaimedSchema.safeParse(raw);
@@ -310,19 +414,56 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       };
     }
     const data = parsed.data;
+    const count = `(${data.totalSeats} of ${data.totalSeats})`;
     return {
       text: [
         { text: "The last Seat on " },
         { text: data.courseTitle, bold: true },
-        { text: ` was claimed (${data.totalSeats} of ${data.totalSeats})` },
+        { text: ` was claimed ${count}` },
       ],
+      emailSentence: `The last Seat on "${data.courseTitle}" was claimed ${count}.`,
+      emailExtraLine: `All ${data.totalSeats} Seats are now claimed.`,
       actionLabel,
       link: `/courses/${data.courseSlug}/purchase?mode=team`,
     };
   },
+
   [K.CommentReply]: renderCommentReply,
   [K.NewQuestion]: renderNewQuestion,
 };
+
+/** "Your refund request for <course> was <decision>", shared by both decisions. */
+function refundDecisionRow(
+  data: {
+    purchaseKind: z.infer<typeof purchaseKindSchema>;
+    courseTitle: string;
+    courseSlug: string;
+  },
+  decision: "approved" | "declined"
+): RenderedNotification & { emailSentence: string } {
+  if (data.purchaseKind === "team_licence") {
+    return {
+      text: [
+        { text: "Your refund request for the " },
+        { text: data.courseTitle, bold: true },
+        { text: ` Team Licence was ${decision}` },
+      ],
+      emailSentence: `Your refund request for the "${data.courseTitle}" Team Licence was ${decision}.`,
+      actionLabel: "View team",
+      link: "/team",
+    };
+  }
+  return {
+    text: [
+      { text: "Your refund request for " },
+      { text: data.courseTitle, bold: true },
+      { text: ` was ${decision}` },
+    ],
+    emailSentence: `Your refund request for "${data.courseTitle}" was ${decision}.`,
+    actionLabel: "View course",
+    link: `/courses/${data.courseSlug}`,
+  };
+}
 
 function renderCommentReply(raw: unknown): RenderedNotification {
   const parsed = commentReplySchema.safeParse(raw);
@@ -340,6 +481,7 @@ function renderCommentReply(raw: unknown): RenderedNotification {
       { text: " replied to your comment on " },
       { text: data.lessonTitle, bold: true },
     ],
+    emailSentence: `${data.replierName} replied to your comment on "${data.lessonTitle}".`,
     actionLabel: "View reply",
     link: `/courses/${data.courseSlug}/lessons/${data.lessonId}#${commentAnchor(data.replyId)}`,
   };
@@ -362,6 +504,7 @@ function renderNewQuestion(raw: unknown): RenderedNotification {
       { text: " asked a question on " },
       { text: data.lessonTitle, bold: true },
     ],
+    emailSentence: `${data.askerName} asked a question on "${data.lessonTitle}".`,
     actionLabel: "Answer",
     link,
   };
@@ -385,6 +528,7 @@ function renderFirstCourseRating(raw: unknown): RenderedNotification {
       { text: data.courseTitle, bold: true },
       { text: ` got its first rating: ${stars}` },
     ],
+    emailSentence: `"${data.courseTitle}" got its first rating: ${filled} out of ${MAX_RATING}.`,
     actionLabel: "View",
     link,
   };
@@ -407,6 +551,7 @@ function renderFirstLessonVideo(raw: unknown): RenderedNotification {
       { text: data.courseTitle, bold: true },
       { text: " now has a video" },
     ],
+    emailSentence: `The lesson "${data.lessonTitle}" in "${data.courseTitle}" now has a video.`,
     actionLabel: "Watch",
     link: `/courses/${data.courseSlug}/lessons/${data.lessonId}`,
   };

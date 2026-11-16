@@ -628,7 +628,12 @@ export function listTeamLicences(db: Queryable, buyerId: number, now: Date) {
 
 // ─── Deciding a Refund Request ───
 
-export type DecisionResult = { ok: true; email: Email } | Failure;
+/**
+ * A decided Refund Request. The buyer hears about it through their Refund
+ * Request approved or declined Notification and its email copy; call
+ * `drainOutboxInBackground` once this has returned.
+ */
+export type DecisionResult = { ok: true } | Failure;
 
 function findOpenRefundRequest(
   tx: Queryable,
@@ -739,10 +744,32 @@ export function approveRefundRequest(
 
     markPlatformAdminsCopiesRead(tx, refundRequestId, now);
 
-    return {
-      ok: true,
-      email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
-    };
+    const course = describeCourse(tx, purchase);
+    createNotification(
+      tx,
+      {
+        recipientUserId: purchase.userId,
+        kind: NotificationKind.RefundRequestApproved,
+        data:
+          kindOf(seats) === "team_licence"
+            ? {
+                purchaseKind: "team_licence",
+                ...course,
+                amountRefunded: purchase.amountPaid,
+                unclaimedSeatCount: seats.filter((seat) => !isClaimed(seat))
+                  .length,
+              }
+            : {
+                purchaseKind: "individual_purchase",
+                ...course,
+                amountRefunded: purchase.amountPaid,
+              },
+        subject: refundRequestSubject(refundRequestId),
+      },
+      now
+    );
+
+    return { ok: true };
   });
 }
 
@@ -784,62 +811,36 @@ export function declineRefundRequest(
 
     markPlatformAdminsCopiesRead(tx, refundRequestId, now);
 
-    return {
-      ok: true,
-      email: buildDecisionEmail(
-        tx,
-        found.purchase,
-        RefundStatus.Declined,
-        trimmedNote
-      ),
-    };
+    const { purchase } = found;
+    createNotification(
+      tx,
+      {
+        recipientUserId: purchase.userId,
+        kind: NotificationKind.RefundRequestDeclined,
+        data: {
+          purchaseKind: kindOf(getSeats(tx, purchase.id)),
+          ...describeCourse(tx, purchase),
+          decisionNote: trimmedNote,
+        },
+        subject: refundRequestSubject(refundRequestId),
+      },
+      now
+    );
+
+    return { ok: true };
   });
 }
 
-/** The email the buyer gets once their Refund Request is decided. */
-function buildDecisionEmail(
-  db: Queryable,
-  purchase: Purchase,
-  decision: RefundStatus.Approved | RefundStatus.Declined,
-  note: string | null
-): Email {
-  const buyer = db
-    .select()
-    .from(users)
-    .where(eq(users.id, purchase.userId))
-    .get();
+/** The course a Purchase is for, as the buyer's Notification shows it. */
+function describeCourse(db: Queryable, purchase: Purchase) {
   const course = db
-    .select()
+    .select({ title: courses.title, slug: courses.slug })
     .from(courses)
     .where(eq(courses.id, purchase.courseId))
     .get();
-
-  const courseTitle = course?.title ?? "your course";
-  const noteLines = note ? ["", note] : [];
-
-  const middle =
-    decision === RefundStatus.Approved
-      ? [
-          `We have approved your refund request for "${courseTitle}".`,
-          `${formatPrice(purchase.amountPaid)}, the full amount you paid, is on its way back to you.`,
-          ...noteLines,
-        ]
-      : [
-          `We have looked at your refund request for "${courseTitle}" and decided not to refund it.`,
-          ...noteLines,
-          "",
-          "You still have everything you bought. If something changes, you can raise a new refund request.",
-        ];
-
   return {
-    to: buyer?.email ?? "",
-    subject: `Refund ${decision} — ${courseTitle}`,
-    body: [
-      `Hi ${buyer?.name ?? "there"},`,
-      "",
-      ...middle,
-      "",
-      "— The Cadence team",
-    ].join("\n"),
+    courseTitle: course?.title ?? "your course",
+    courseSlug: course?.slug ?? "",
   };
 }
+

@@ -10,6 +10,7 @@ import {
   type RenderedComment,
 } from "~/components/comment-thread";
 import { assertValidCommentBody, postComment } from "~/lib/comments.server";
+import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 import { db } from "~/db";
 import {
   categories,
@@ -862,6 +863,7 @@ export async function action({ params, request }: Route.ActionArgs) {
           parsed.data.body,
           new Date()
         );
+        void drainOutboxInBackground(db);
         return { ok: true };
       }
 

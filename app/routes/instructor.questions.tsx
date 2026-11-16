@@ -14,6 +14,7 @@ import { AlertTriangle, CheckCircle2, ExternalLink } from "lucide-react";
 import { cn, daysSince, formatRelativeTime } from "~/lib/utils";
 import { MAX_COMMENT_LENGTH } from "~/lib/comments";
 import { postComment } from "~/lib/comments.server";
+import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 import { parseFormData } from "~/lib/validation";
 import { db } from "~/db";
 import {
@@ -176,6 +177,7 @@ export async function action({ request }: Route.ActionArgs) {
       parsed.data.body,
       new Date()
     );
+    void drainOutboxInBackground(db);
   } catch (error) {
     if (error instanceof Error) {
       return { ok: false, error: error.message };
