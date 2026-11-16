@@ -118,6 +118,17 @@ const newOpenRefundRequestSchema = z.object({
   purchaseKind: purchaseKindSchema,
 });
 
+const courseArchivedSchema = z.object({
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+});
+
+const courseArchivedByPlatformAdminSchema = z.object({
+  platformAdminName: z.string(),
+  courseTitle: z.string(),
+  courseId: z.number().int(),
+});
+
 const seatClaimedSchema = z.object({
   studentName: z.string(),
   courseTitle: z.string(),
@@ -134,6 +145,10 @@ const lastUnclaimedSeatClaimedSchema = z.object({
 
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
+  [K.CourseArchived]: z.infer<typeof courseArchivedSchema>;
+  [K.CourseArchivedByPlatformAdmin]: z.infer<
+    typeof courseArchivedByPlatformAdminSchema
+  >;
   [K.SeatClaimed]: z.infer<typeof seatClaimedSchema>;
   [K.LastUnclaimedSeatClaimed]: z.infer<typeof lastUnclaimedSeatClaimedSchema>;
 };
@@ -185,6 +200,45 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       ],
       actionLabel: "Decide",
       link,
+    };
+  },
+  [K.CourseArchived]: (raw) => {
+    const parsed = courseArchivedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "A course you're enrolled on has been archived" }],
+        actionLabel: "Open course",
+        link: "/courses",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.courseTitle, bold: true },
+        { text: " has been archived" },
+      ],
+      actionLabel: "Open course",
+      link: `/courses/${data.courseSlug}`,
+    };
+  },
+  [K.CourseArchivedByPlatformAdmin]: (raw) => {
+    const parsed = courseArchivedByPlatformAdminSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Cadence archived one of your courses" }],
+        actionLabel: "Open course editor",
+        link: "/instructor",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.platformAdminName, bold: true },
+        { text: " archived your course " },
+        { text: data.courseTitle, bold: true },
+      ],
+      actionLabel: "Open course editor",
+      link: `/instructor/${data.courseId}`,
     };
   },
   [K.SeatClaimed]: (raw) => {
