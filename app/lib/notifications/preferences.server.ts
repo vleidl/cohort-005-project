@@ -27,6 +27,8 @@ const KINDS_BY_ROLE: Record<UserRole, NotificationKind[]> = {
     K.CourseArchived,
     K.RefundRequestApproved,
     K.RefundRequestDeclined,
+    K.NudgeNotStarted,
+    K.NudgeStalled,
   ],
   [UserRole.Instructor]: [
     K.CommentReply,
@@ -129,7 +131,7 @@ export function setTopic(
     .run();
 }
 
-/** The kinds a person can receive, in catalogue order. Nudges are not included. */
+/** The kinds a person can receive, in catalogue order. Only Students get Nudges. */
 export function receivableKinds(
   db: Queryable,
   userId: number
@@ -164,25 +166,32 @@ export type EmailSwitch = {
   on: boolean;
   /** Always emailed: shown on and greyed out. */
   locked: boolean;
+  /** Switches the kinds off in the app too, not just by email: Nudges. */
+  bothChannels: boolean;
 };
 
 /**
- * The email switches for the kinds a person can receive, defaults merged
- * with their overrides, in catalogue order.
+ * The switches for the kinds a person can receive, defaults merged with their
+ * overrides, in catalogue order. One switch per topic: both Nudge kinds share
+ * the Nudges switch.
  */
 export function listEmailSwitches(
   db: Queryable,
   userId: number
 ): EmailSwitch[] {
-  return receivableKinds(db, userId).map((kind) => {
+  const switches = new Map<NotificationTopic, EmailSwitch>();
+  for (const kind of receivableKinds(db, userId)) {
     const info = KINDS[kind];
-    return {
+    if (switches.has(info.topic)) continue;
+    switches.set(info.topic, {
       topic: info.topic,
       label: info.switchLabel,
       on: isTopicOn(db, userId, info.topic),
       locked: info.alwaysEmailed,
-    };
-  });
+      bothChannels: info.topic === "nudges",
+    });
+  }
+  return [...switches.values()];
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   NotificationSubjectType,
   TeamMemberRole,
 } from "../app/db/schema";
+import { sendDueNudges } from "../app/lib/notifications/nudges.server";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,6 +68,7 @@ async function seed() {
 
   // Drop and recreate tables for a clean seed
   sqlite.exec(`
+    DROP TABLE IF EXISTS nudges_sent;
     DROP TABLE IF EXISTS notification_preferences;
     DROP TABLE IF EXISTS email_outbox;
     DROP TABLE IF EXISTS notifications;
@@ -2876,6 +2878,13 @@ This course is still in draft while the cluster examples are rewritten against t
 
   console.log(`Created ${watchEventRows.length} video watch events.`);
 
+  // ─── Nudges ───
+  // What the sweep would send today, given everything above. Each one is
+  // recorded in nudges_sent, so the first real sweep won't send it again.
+
+  const nudged = sendDueNudges(db, new Date());
+  console.log(`Sent ${nudged} Nudges.`);
+
   // ─── Summary ───
 
   const sevenDaysAgo = daysAgo(7);
@@ -2920,6 +2929,7 @@ This course is still in draft while the cluster examples are rewritten against t
   console.log(
     `  Notification preferences: ${countRows(schema.notificationPreferences)}`
   );
+  console.log(`  Nudges sent: ${countRows(schema.nudgesSent)}`);
   console.log(
     `  Teams: ${countRows(schema.teams)}, coupons: ${countRows(schema.coupons)} (${countRows(schema.coupons, isNotNull(schema.coupons.redeemedByUserId))} redeemed)`
   );

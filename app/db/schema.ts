@@ -514,3 +514,35 @@ export const notificationPreferences = sqliteTable(
     ),
   ]
 );
+
+// ─── Nudges sent ───
+// One row per Nudge sent, so each lull is nudged at most once and the sweep is
+// safe to run twice or late. `lullStartedAt` is when the Enrollment began (Not
+// started) or the course's last watch time (Stalled). Keyed by user and course,
+// not Enrollment, because Enrollments are deleted on refund approval. Written
+// in the same transaction as the Nudge's Notification and never cleared.
+
+export const nudgesSent = sqliteTable(
+  "nudges_sent",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    courseId: integer("course_id")
+      .notNull()
+      .references(() => courses.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().$type<NotificationKind>(),
+    lullStartedAt: text("lull_started_at").notNull(),
+    sentAt: text("sent_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("nudges_sent_user_course_kind_lull_idx").on(
+      table.userId,
+      table.courseId,
+      table.kind,
+      table.lullStartedAt
+    ),
+    index("nudges_sent_user_sent_idx").on(table.userId, table.sentAt),
+  ]
+);
