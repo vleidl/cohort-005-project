@@ -14,6 +14,7 @@ import {
   listTeamLicences,
   raiseRefundRequest,
 } from "./refunds.server";
+import { countUnread, listUnread } from "~/lib/notifications/notifications.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -500,5 +501,97 @@ describe("listing Refund Requests", () => {
       { seatCount: 2, claimedSeatCount: 1, canRequestRefund: false },
       { seatCount: 2, claimedSeatCount: 0, canRequestRefund: true },
     ]);
+  });
+});
+
+describe("telling Platform Admins about Refund Requests", () => {
+  function addPlatformAdmin(name: string) {
+    return db
+      .insert(schema.users)
+      .values({
+        name,
+        email: `${name.toLowerCase()}@example.com`,
+        role: UserRole.Admin,
+      })
+      .returning()
+      .get();
+  }
+
+  function plainText(notification: { text: { text: string }[] }) {
+    return notification.text.map((segment) => segment.text).join("");
+  }
+
+  it("gives every Platform Admin their own New Open Refund Request, and nobody else", () => {
+    const secondAdmin = addPlatformAdmin("Sam");
+    const purchase = buyForSelf(base.user.id, 3, 4900);
+
+    raise(purchase.id, base.user.id);
+
+    for (const admin of [platformAdmin, secondAdmin]) {
+      const [notification, ...rest] = listUnread(db, admin.id);
+      expect(rest).toEqual([]);
+      expect(plainText(notification)).toBe(
+        "Test User asked for a $49.00 refund for Test Course (Individual Purchase)"
+      );
+      expect(notification).toMatchObject({
+        important: true,
+        createdAt: NOW.toISOString(),
+        link: "/admin/refunds?status=open",
+      });
+    }
+    expect(countUnread(db, base.user.id)).toBe(0);
+    expect(countUnread(db, base.instructor.id)).toBe(0);
+  });
+
+  it("names the Purchase type of a Team Licence", () => {
+    const { purchase } = buySeats(base.user.id, 3);
+
+    raise(purchase.id, base.user.id);
+
+    const [notification] = listUnread(db, platformAdmin.id);
+    expect(plainText(notification)).toBe(
+      "Test User asked for a $237.00 refund for Test Course (Team Licence)"
+    );
+  });
+
+  it("tells nobody when the Refund Request can't be raised", () => {
+    const purchase = buyForSelf(base.user.id, 30);
+
+    const result = raiseRefundRequest(db, purchase.id, base.user.id, "Late.", NOW);
+
+    expect(result.ok).toBe(false);
+    expect(countUnread(db, platformAdmin.id)).toBe(0);
+  });
+
+  it("marks every Platform Admin's copy read once one of them approves it", () => {
+    const secondAdmin = addPlatformAdmin("Sam");
+    const refundRequestId = raise(buyForSelf(base.user.id).id, base.user.id);
+
+    approveRefundRequest(db, refundRequestId, secondAdmin.id, null, NOW);
+
+    expect(countUnread(db, platformAdmin.id)).toBe(0);
+    expect(countUnread(db, secondAdmin.id)).toBe(0);
+  });
+
+  it("marks every Platform Admin's copy read once one of them declines it", () => {
+    const secondAdmin = addPlatformAdmin("Sam");
+    const refundRequestId = raise(buyForSelf(base.user.id).id, base.user.id);
+
+    declineRefundRequest(db, refundRequestId, platformAdmin.id, "No.", NOW);
+
+    expect(countUnread(db, platformAdmin.id)).toBe(0);
+    expect(countUnread(db, secondAdmin.id)).toBe(0);
+  });
+
+  it("leaves the copies about other Refund Requests unread", () => {
+    const first = raise(buyForSelf(base.user.id).id, base.user.id);
+    const ben = addLearner("Ben");
+    raise(buyForSelf(ben.id).id, ben.id);
+
+    approveRefundRequest(db, first, platformAdmin.id, null, NOW);
+
+    const [left, ...rest] = listUnread(db, platformAdmin.id);
+    expect(rest).toEqual([]);
+    expect(plainText(left)).toContain("Ben asked for");
   });
 });

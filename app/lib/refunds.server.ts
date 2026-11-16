@@ -14,8 +14,16 @@ import {
   users,
   videoWatchEvents,
   LessonProgressStatus,
+  NotificationKind,
+  NotificationSubjectType,
   RefundStatus,
+  UserRole,
 } from "~/db/schema";
+import {
+  createNotification,
+  markReadBySubject,
+  type NotificationSubject,
+} from "~/lib/notifications/notifications.server";
 import { formatPrice } from "~/lib/utils";
 import {
   REFUND_COMPLETION_LIMIT,
@@ -257,6 +265,34 @@ function findRuleBreaks(
   return breaks;
 }
 
+// ─── Notifications ───
+
+function listPlatformAdmins(db: Queryable) {
+  return db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.role, UserRole.Admin))
+    .all();
+}
+
+function refundRequestSubject(refundRequestId: number): NotificationSubject {
+  return { type: NotificationSubjectType.RefundRequest, id: refundRequestId };
+}
+
+/** Once any Platform Admin decides it, nobody else needs to. */
+function markPlatformAdminsCopiesRead(
+  tx: Queryable,
+  refundRequestId: number,
+  now: Date
+) {
+  markReadBySubject(
+    tx,
+    [NotificationKind.NewOpenRefundRequest],
+    refundRequestSubject(refundRequestId),
+    now
+  );
+}
+
 // ─── Raising a Refund Request ───
 
 export type Failure = { ok: false; status: 400 | 403 | 404 | 409; error: string };
@@ -376,21 +412,45 @@ export function raiseRefundRequest(
     return { ok: false, status: 404, error: "Purchase not found." };
   }
 
-  const refundRequest = db
-    .insert(refunds)
-    .values({
-      purchaseId: purchase.id,
-      status: RefundStatus.Open,
-      reason,
-      requestedAt: now.toISOString(),
-    })
-    .returning()
-    .get();
+  const kind = kindOf(getSeats(db, purchase.id));
+
+  const refundRequest = db.transaction((tx) => {
+    const inserted = tx
+      .insert(refunds)
+      .values({
+        purchaseId: purchase.id,
+        status: RefundStatus.Open,
+        reason,
+        requestedAt: now.toISOString(),
+      })
+      .returning()
+      .get();
+
+    for (const platformAdmin of listPlatformAdmins(tx)) {
+      createNotification(
+        tx,
+        {
+          recipientUserId: platformAdmin.id,
+          kind: NotificationKind.NewOpenRefundRequest,
+          data: {
+            buyerName: buyer.name,
+            amountPaid: purchase.amountPaid,
+            courseTitle: course.title,
+            purchaseKind: kind,
+          },
+          subject: refundRequestSubject(inserted.id),
+        },
+        now
+      );
+    }
+
+    return inserted;
+  });
 
   return {
     ok: true,
     refundRequestId: refundRequest.id,
-    kind: kindOf(getSeats(db, purchase.id)),
+    kind,
     email: {
       to: buyer.email,
       subject: `Refund requested — ${course.title}`,
@@ -677,6 +737,8 @@ export function approveRefundRequest(
       .where(eq(refunds.id, refundRequestId))
       .run();
 
+    markPlatformAdminsCopiesRead(tx, refundRequestId, now);
+
     return {
       ok: true,
       email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
@@ -719,6 +781,8 @@ export function declineRefundRequest(
       })
       .where(eq(refunds.id, refundRequestId))
       .run();
+
+    markPlatformAdminsCopiesRead(tx, refundRequestId, now);
 
     return {
       ok: true,

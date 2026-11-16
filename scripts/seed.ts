@@ -12,6 +12,8 @@ import {
   LessonProgressStatus,
   RefundStatus,
   QuestionType,
+  NotificationKind,
+  NotificationSubjectType,
   TeamMemberRole,
 } from "../app/db/schema";
 
@@ -65,6 +67,7 @@ async function seed() {
 
   // Drop and recreate tables for a clean seed
   sqlite.exec(`
+    DROP TABLE IF EXISTS notifications;
     DROP TABLE IF EXISTS comments;
     DROP TABLE IF EXISTS course_ratings;
     DROP TABLE IF EXISTS video_watch_events;
@@ -2724,6 +2727,37 @@ This course is still in draft while the cluster examples are rewritten against t
     []
   );
 
+  // ─── New Open Refund Request Notifications ───
+  // What raising a Refund Request gives every Platform Admin (see
+  // raiseRefundRequest). The seed inserts Refund Requests directly, so it
+  // writes their Notifications here too.
+
+  function notifyPlatformAdminsOfRefundRequest(
+    refundRequest: typeof schema.refunds.$inferSelect,
+    buyerName: string,
+    amountPaid: number,
+    courseTitle: string,
+    purchaseKind: "individual_purchase" | "team_licence"
+  ) {
+    const platformAdmins = db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.role, UserRole.Admin))
+      .all();
+    for (const platformAdmin of platformAdmins) {
+      db.insert(schema.notifications)
+        .values({
+          kind: NotificationKind.NewOpenRefundRequest,
+          recipientUserId: platformAdmin.id,
+          data: { buyerName, amountPaid, courseTitle, purchaseKind },
+          subjectType: NotificationSubjectType.RefundRequest,
+          subjectId: refundRequest.id,
+          createdAt: refundRequest.requestedAt,
+        })
+        .run();
+    }
+  }
+
   // ─── Liam's Refund Request ───
   // One learner with an Open Refund Request. The dates count back from
   // today, so the fourteen-day refund window is still open whenever you seed.
@@ -2772,14 +2806,23 @@ This course is still in draft while the cluster examples are rewritten against t
       updatedAt: daysAgo(6),
     })
     .run();
-  db.insert(schema.refunds)
+  const liamRefundRequest = db
+    .insert(schema.refunds)
     .values({
       purchaseId: liamPurchase.id,
       status: RefundStatus.Open,
       reason: "Bought the wrong one, I meant the advanced course.",
       requestedAt: daysAgo(4),
     })
-    .run();
+    .returning()
+    .get();
+  notifyPlatformAdminsOfRefundRequest(
+    liamRefundRequest,
+    liam.name,
+    liamPurchase.amountPaid,
+    course1.title,
+    "individual_purchase"
+  );
 
   console.log("Created Liam's Refund Request.");
 
@@ -2787,14 +2830,23 @@ This course is still in draft while the cluster examples are rewritten against t
   // A Team Licence with no Claimed Seats, so a Platform Admin can approve it.
   // Its Seats are on hold while the request is open.
 
-  db.insert(schema.refunds)
+  const martaRefundRequest = db
+    .insert(schema.refunds)
     .values({
       purchaseId: novakLicence.purchase.id,
       status: RefundStatus.Open,
       reason: "Our design team was reorganised and nobody needs these seats now.",
       requestedAt: daysAgo(1),
     })
-    .run();
+    .returning()
+    .get();
+  notifyPlatformAdminsOfRefundRequest(
+    martaRefundRequest,
+    studentByEmail("marta.novak@student.dev").name,
+    novakLicence.purchase.amountPaid,
+    course3.title,
+    "team_licence"
+  );
 
   console.log("Created Marta's Refund Request on her Team Licence.");
 
@@ -2848,6 +2900,9 @@ This course is still in draft while the cluster examples are rewritten against t
   );
   console.log(
     `  Purchases: ${countRows(schema.purchases)} (${countRows(schema.purchases, gte(schema.purchases.createdAt, sevenDaysAgo))} in the last 7 days), spanning ${historyDays} days`
+  );
+  console.log(
+    `  Notifications: ${countRows(schema.notifications)} (${countRows(schema.notifications, isNull(schema.notifications.readAt))} unread)`
   );
   console.log(
     `  Teams: ${countRows(schema.teams)}, coupons: ${countRows(schema.coupons)} (${countRows(schema.coupons, isNotNull(schema.coupons.redeemedByUserId))} redeemed)`

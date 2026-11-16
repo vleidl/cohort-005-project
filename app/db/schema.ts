@@ -374,3 +374,62 @@ export const videoWatchEvents = sqliteTable("video_watch_events", {
     .notNull()
     .$defaultFn(() => new Date().toISOString()),
 });
+
+// ─── Notifications ───
+// See GLOSSARY.md (Notifications) and the kind catalogue in
+// app/lib/notifications/catalogue.ts for what each kind means.
+
+export enum NotificationKind {
+  CommentReply = "comment_reply",
+  FirstLessonVideo = "first_lesson_video",
+  CourseArchived = "course_archived",
+  RefundRequestApproved = "refund_request_approved",
+  RefundRequestDeclined = "refund_request_declined",
+  NewQuestion = "new_question",
+  FirstCourseRating = "first_course_rating",
+  CourseArchivedByPlatformAdmin = "course_archived_by_platform_admin",
+  NewOpenRefundRequest = "new_open_refund_request",
+  SeatClaimed = "seat_claimed",
+  LastUnclaimedSeatClaimed = "last_unclaimed_seat_claimed",
+  NudgeNotStarted = "nudge_not_started",
+  NudgeStalled = "nudge_stalled",
+}
+
+export enum NotificationSubjectType {
+  RefundRequest = "refund_request",
+  Comment = "comment",
+  Lesson = "lesson",
+  Course = "course",
+  Purchase = "purchase",
+}
+
+export const notifications = sqliteTable(
+  "notifications",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    kind: text("kind").notNull().$type<NotificationKind>(),
+    recipientUserId: integer("recipient_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // The display values as they were when the Notification was created. Its
+    // shape depends on `kind`; see NotificationData in the kind catalogue.
+    data: text("data", { mode: "json" }).notNull().$type<unknown>(),
+    // What the Notification is about. No foreign key: a Notification outlives
+    // its subject, and some subjects (Enrollments) really are deleted.
+    subjectType: text("subject_type")
+      .notNull()
+      .$type<NotificationSubjectType>(),
+    subjectId: integer("subject_id").notNull(),
+    createdAt: text("created_at").notNull(),
+    // Null while unread.
+    readAt: text("read_at"),
+  },
+  (table) => [
+    index("notifications_recipient_read_created_idx").on(
+      table.recipientUserId,
+      table.readAt,
+      table.createdAt
+    ),
+    index("notifications_subject_idx").on(table.subjectType, table.subjectId),
+  ]
+);
