@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { NotificationKind } from "~/db/schema";
+import { MAX_RATING } from "~/lib/ratings";
 import { formatPrice } from "~/lib/utils";
 
 // ─── The kind catalogue ───
@@ -118,6 +119,19 @@ const newOpenRefundRequestSchema = z.object({
   purchaseKind: purchaseKindSchema,
 });
 
+const firstLessonVideoSchema = z.object({
+  lessonId: z.number().int(),
+  lessonTitle: z.string(),
+  courseSlug: z.string(),
+  courseTitle: z.string(),
+});
+
+const firstCourseRatingSchema = z.object({
+  courseTitle: z.string(),
+  /** Whole stars, MIN_RATING to MAX_RATING. */
+  rating: z.number().int(),
+});
+
 const courseArchivedSchema = z.object({
   courseTitle: z.string(),
   courseSlug: z.string(),
@@ -131,6 +145,8 @@ const courseArchivedByPlatformAdminSchema = z.object({
 
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
+  [K.FirstLessonVideo]: z.infer<typeof firstLessonVideoSchema>;
+  [K.FirstCourseRating]: z.infer<typeof firstCourseRatingSchema>;
   [K.CourseArchived]: z.infer<typeof courseArchivedSchema>;
   [K.CourseArchivedByPlatformAdmin]: z.infer<
     typeof courseArchivedByPlatformAdminSchema
@@ -186,6 +202,8 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       link,
     };
   },
+  [K.FirstLessonVideo]: renderFirstLessonVideo,
+  [K.FirstCourseRating]: renderFirstCourseRating,
   [K.CourseArchived]: (raw) => {
     const parsed = courseArchivedSchema.safeParse(raw);
     if (!parsed.success) {
@@ -226,6 +244,51 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
     };
   },
 };
+
+function renderFirstCourseRating(raw: unknown): RenderedNotification {
+  const link = "/instructor/analytics";
+  const parsed = firstCourseRatingSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "Your course got its first rating" }],
+      actionLabel: "View",
+      link,
+    };
+  }
+  const data = parsed.data;
+  const filled = Math.min(Math.max(data.rating, 0), MAX_RATING);
+  const stars = "★".repeat(filled) + "☆".repeat(MAX_RATING - filled);
+  return {
+    text: [
+      { text: data.courseTitle, bold: true },
+      { text: ` got its first rating: ${stars}` },
+    ],
+    actionLabel: "View",
+    link,
+  };
+}
+
+function renderFirstLessonVideo(raw: unknown): RenderedNotification {
+  const parsed = firstLessonVideoSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "A lesson in your course now has a video" }],
+      actionLabel: "Watch",
+      link: "/dashboard",
+    };
+  }
+  const data = parsed.data;
+  return {
+    text: [
+      { text: data.lessonTitle, bold: true },
+      { text: " in " },
+      { text: data.courseTitle, bold: true },
+      { text: " now has a video" },
+    ],
+    actionLabel: "Watch",
+    link: `/courses/${data.courseSlug}/lessons/${data.lessonId}`,
+  };
+}
 
 export function renderNotification(
   kind: NotificationKind,
