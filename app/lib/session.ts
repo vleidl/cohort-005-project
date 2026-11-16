@@ -1,4 +1,5 @@
 import { createCookieSessionStorage } from "react-router";
+import { sessionSecret } from "~/lib/secrets.server";
 
 const sessionStorage = createCookieSessionStorage({
   cookie: {
@@ -6,7 +7,7 @@ const sessionStorage = createCookieSessionStorage({
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secrets: ["cadence-dev-secret"],
+    secrets: [sessionSecret()],
   },
 });
 

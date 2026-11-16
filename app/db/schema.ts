@@ -489,3 +489,28 @@ export const emailOutbox = sqliteTable(
     ),
   ]
 );
+
+// ─── Notification preferences ───
+// A person's email switches, one per preference topic (an email-switchable
+// kind, or `nudges`). A row exists only where a switch differs from its
+// default, which comes from the kind catalogue
+// (app/lib/notifications/catalogue.ts).
+
+export const notificationPreferences = sqliteTable(
+  "notification_preferences",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // A NotificationTopic: a NotificationKind value, or "nudges".
+    topic: text("topic").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("notification_preferences_user_topic_idx").on(
+      table.userId,
+      table.topic
+    ),
+  ]
+);

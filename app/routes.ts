@@ -61,6 +61,7 @@ export default [
     "routes/api.notifications.unread-count.ts"
   ),
   route("api/notifications/sweep", "routes/api.notifications.sweep.ts"),
+  route("email-off", "routes/email-off.tsx"),
   route(
     "notifications/:notificationId/open",
     "routes/notifications.$notificationId.open.ts"
