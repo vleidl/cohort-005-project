@@ -20,6 +20,7 @@ import {
   createNotification,
   markRead,
 } from "./notifications.server";
+import { setTopic } from "./preferences.server";
 import {
   drainOutboxInBackground,
   getEmailCopy,
@@ -69,6 +70,42 @@ function markUnreachable(userId: number, address: string) {
     .run();
 }
 
+function notifyOfRefundApproval(recipientUserId: number) {
+  return createNotification(
+    db,
+    {
+      recipientUserId,
+      kind: NotificationKind.RefundRequestApproved,
+      data: {
+        purchaseKind: "individual_purchase",
+        courseTitle: "CSS Grid Mastery",
+        courseSlug: "css-grid",
+        amountRefunded: 4900,
+      },
+      subject: { type: NotificationSubjectType.RefundRequest, id: 1 },
+    },
+    NOW
+  );
+}
+
+function notifyOfFirstVideo(recipientUserId: number) {
+  return createNotification(
+    db,
+    {
+      recipientUserId,
+      kind: NotificationKind.FirstLessonVideo,
+      data: {
+        lessonId: 1,
+        lessonTitle: "Grid areas",
+        courseSlug: "css-grid",
+        courseTitle: "CSS Grid Mastery",
+      },
+      subject: { type: NotificationSubjectType.Lesson, id: 1 },
+    },
+    NOW
+  );
+}
+
 describe("queueing an email copy", () => {
   it("queues one for a kind that is emailed by default, due straight away", () => {
     const notificationId = notifyOfRefundRequest(platformAdmin.id);
@@ -86,6 +123,33 @@ describe("queueing an email copy", () => {
     const notificationId = notifyOfRefundRequest(platformAdmin.id);
 
     expect(getEmailCopy(db, notificationId)).toBeNull();
+  });
+
+  it("queues none for a kind the person has switched off, but still creates the Notification", () => {
+    setTopic(db, platformAdmin.id, NotificationKind.NewOpenRefundRequest, false);
+
+    const notificationId = notifyOfRefundRequest(platformAdmin.id);
+
+    expect(getEmailCopy(db, notificationId)).toBeNull();
+    expect(countUnread(db, platformAdmin.id)).toBe(1);
+  });
+
+  it("queues none for an informational kind by default", () => {
+    expect(getEmailCopy(db, notifyOfFirstVideo(base.user.id))).toBeNull();
+  });
+
+  it("queues one for an informational kind the person has switched on", () => {
+    setTopic(db, base.user.id, NotificationKind.FirstLessonVideo, true);
+
+    expect(getEmailCopy(db, notifyOfFirstVideo(base.user.id))?.status).toBe(
+      EmailOutboxStatus.Pending
+    );
+  });
+
+  it("always queues one for a refund decision", () => {
+    expect(
+      getEmailCopy(db, notifyOfRefundApproval(base.user.id))?.status
+    ).toBe(EmailOutboxStatus.Pending);
   });
 
   it("queues one again once the person changes their address", () => {
@@ -167,6 +231,21 @@ describe("sending email copies", () => {
     });
   });
 
+  it("hands the transport a one-click off-link for the recipient, in the footer and headers", async () => {
+    notifyOfRefundRequest(platformAdmin.id);
+    const { transport, sent } = fakeTransport("ok");
+
+    await sendDueEmails(db, NOW, transport);
+
+    const offLink = sent[0].body.match(
+      /Stop emailing me about new refund requests: (\S+)/
+    )?.[1];
+    expect(offLink).toContain(
+      `/email-off?user=${platformAdmin.id}&topic=new_open_refund_request&sig=`
+    );
+    expect(sent[0].headers?.["List-Unsubscribe"]).toBe(`<${offLink}>`);
+  });
+
   it("reads the address at send time", async () => {
     notifyOfRefundRequest(platformAdmin.id);
     db.update(schema.users)
@@ -216,6 +295,34 @@ describe("sending email copies", () => {
       status: EmailOutboxStatus.Dropped,
       endReason: EmailOutboxEndReason.Unreachable,
     });
+  });
+
+  it("drops the copy when its kind was switched off after it was queued", async () => {
+    const notificationId = notifyOfRefundRequest(platformAdmin.id);
+    setTopic(db, platformAdmin.id, NotificationKind.NewOpenRefundRequest, false);
+    const { transport, sent } = fakeTransport("ok");
+
+    await sendDueEmails(db, NOW, transport);
+
+    expect(sent).toEqual([]);
+    expect(getEmailCopy(db, notificationId)).toMatchObject({
+      status: EmailOutboxStatus.Dropped,
+      endReason: EmailOutboxEndReason.SwitchedOff,
+    });
+    expect(countUnread(db, platformAdmin.id)).toBe(1);
+  });
+
+  it("sends a refund decision whatever the person's switches", async () => {
+    const notificationId = notifyOfRefundApproval(base.user.id);
+    setTopic(db, base.user.id, NotificationKind.CommentReply, false);
+    const { transport, sent } = fakeTransport("ok");
+
+    await sendDueEmails(db, NOW, transport);
+
+    expect(sent).toHaveLength(1);
+    expect(getEmailCopy(db, notificationId)?.status).toBe(
+      EmailOutboxStatus.Sent
+    );
   });
 
   it("retries a transient failure later, backing off", async () => {

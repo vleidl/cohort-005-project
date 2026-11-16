@@ -1,5 +1,6 @@
 import type { NotificationKind } from "~/db/schema";
 import { KINDS, renderNotification, type TextSegment } from "./catalogue";
+import { offLinkUrl } from "./off-links.server";
 
 // ─── Email copies ───
 // The email copy of a Notification, in "Plain report" style: the subject is
@@ -30,21 +31,43 @@ function plainText(segments: TextSegment[]): string {
   return segments.map((segment) => segment.text).join("");
 }
 
-export type EmailCopyContent = { subject: string; body: string };
+export type EmailCopyContent = {
+  subject: string;
+  body: string;
+  /** Extra email headers: the one-click unsubscribe pair, when switchable. */
+  headers: Record<string, string>;
+};
 
+/**
+ * The email copy of a Notification for its recipient. A kind that can be
+ * switched off carries a signed one-click off-link for that recipient, in the
+ * footer and as the List-Unsubscribe headers (RFC 8058).
+ */
 export function renderEmailCopy(
   kind: NotificationKind,
   data: unknown,
   notificationId: number,
-  site: string = siteUrl()
+  recipientUserId: number,
+  site: string = siteUrl(),
+  offLinkSecret?: string
 ): EmailCopyContent {
   const rendered = renderNotification(kind, data);
   const subject = plainText(rendered.text);
+  const info = KINDS[kind];
+  const offLink = offLinkUrl(recipientUserId, info.topic, site, offLinkSecret);
 
   const footer = [
-    ...(KINDS[kind].alwaysEmailed ? [ALWAYS_EMAILED_FOOTER] : []),
+    ...(info.alwaysEmailed ? [ALWAYS_EMAILED_FOOTER] : []),
+    ...(offLink ? [`Stop emailing me about ${info.switchLabel}: ${offLink}`] : []),
     `Notification settings: ${site}${SETTINGS_PATH}`,
   ];
+
+  const headers: Record<string, string> = offLink
+    ? {
+        "List-Unsubscribe": `<${offLink}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      }
+    : {};
 
   const body = [
     rendered.emailSentence ?? `${subject}.`,
@@ -56,5 +79,5 @@ export function renderEmailCopy(
     ...footer,
   ].join("\n");
 
-  return { subject, body };
+  return { subject, body, headers };
 }

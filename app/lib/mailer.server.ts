@@ -11,6 +11,8 @@ export type Email = {
   to: string;
   subject: string;
   body: string;
+  /** Extra headers, such as List-Unsubscribe. */
+  headers?: Record<string, string>;
 };
 
 export type SentEmail = {
@@ -86,6 +88,10 @@ export function postmarkTransport(serverToken: string): MailTransport {
           To: email.to,
           Subject: email.subject,
           TextBody: email.body,
+          Headers: Object.entries(email.headers ?? {}).map(([Name, Value]) => ({
+            Name,
+            Value,
+          })),
           MessageStream: "outbound",
         }),
       });

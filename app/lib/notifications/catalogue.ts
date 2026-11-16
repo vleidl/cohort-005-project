@@ -16,6 +16,12 @@ import { commentAnchor } from "~/lib/comments";
 /** The preference a kind is switched by: its own kind, or all Nudges at once. */
 export type NotificationTopic = NotificationKind | "nudges";
 
+/** Parses a NotificationTopic from untrusted input. */
+export const notificationTopicSchema = z.union([
+  z.nativeEnum(NotificationKind),
+  z.literal("nudges"),
+]);
+
 export type KindInfo = {
   /** Asks its recipient to act, or changes their money or access. */
   important: boolean;

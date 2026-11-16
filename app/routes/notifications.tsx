@@ -58,7 +58,13 @@ export default function NotificationsPage({
         <div>
           <h1 className="text-2xl font-bold">Notifications</h1>
           <p className="text-sm text-muted-foreground">
-            Notifications older than 90 days are cleared.
+            Notifications older than 90 days are cleared.{" "}
+            <Link
+              to="/settings#notifications"
+              className="underline hover:text-foreground"
+            >
+              Notification settings
+            </Link>
           </p>
         </div>
         <markAll.Form method="post" action={NOTIFICATIONS_URL}>

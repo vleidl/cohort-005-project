@@ -67,6 +67,7 @@ async function seed() {
 
   // Drop and recreate tables for a clean seed
   sqlite.exec(`
+    DROP TABLE IF EXISTS notification_preferences;
     DROP TABLE IF EXISTS email_outbox;
     DROP TABLE IF EXISTS notifications;
     DROP TABLE IF EXISTS comments;
@@ -2827,6 +2828,17 @@ This course is still in draft while the cluster examples are rewritten against t
 
   console.log("Created Liam's Refund Request.");
 
+  // Liam wants to hear about new videos by email too, which is off by
+  // default. A preference row exists only where a switch differs from its
+  // default.
+  db.insert(schema.notificationPreferences)
+    .values({
+      userId: liam.id,
+      topic: NotificationKind.FirstLessonVideo,
+      enabled: true,
+    })
+    .run();
+
   // ─── Marta's Refund Request ───
   // A Team Licence with no Claimed Seats, so a Platform Admin can approve it.
   // Its Seats are on hold while the request is open.
@@ -2904,6 +2916,9 @@ This course is still in draft while the cluster examples are rewritten against t
   );
   console.log(
     `  Notifications: ${countRows(schema.notifications)} (${countRows(schema.notifications, isNull(schema.notifications.readAt))} unread)`
+  );
+  console.log(
+    `  Notification preferences: ${countRows(schema.notificationPreferences)}`
   );
   console.log(
     `  Teams: ${countRows(schema.teams)}, coupons: ${countRows(schema.coupons)} (${countRows(schema.coupons, isNotNull(schema.coupons.redeemedByUserId))} redeemed)`

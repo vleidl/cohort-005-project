@@ -17,11 +17,26 @@ import { db } from "~/db";
 import { eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
 import { listRefundRequestsForBuyer } from "~/lib/refunds.server";
+import { notificationTopicSchema } from "~/lib/notifications/catalogue";
+import { isUnreachable } from "~/lib/notifications/outbox.server";
+import {
+  listEmailSwitches,
+  setEmailSwitch,
+  type EmailSwitch,
+} from "~/lib/notifications/preferences.server";
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(1, "Name cannot be empty."),
-  bio: z.string().trim().optional(),
-});
+const settingsSchema = z.discriminatedUnion("intent", [
+  z.object({
+    intent: z.literal("profile"),
+    name: z.string().trim().min(1, "Name cannot be empty."),
+    bio: z.string().trim().optional(),
+  }),
+  z.object({
+    intent: z.literal("email-switch"),
+    topic: notificationTopicSchema,
+    on: z.enum(["true", "false"]).transform((value) => value === "true"),
+  }),
+]);
 
 export function meta() {
   return [
@@ -60,6 +75,8 @@ export async function loader({ request }: Route.LoaderArgs) {
       role: currentUser.role,
     },
     refundRequests,
+    emailSwitches: listEmailSwitches(db, currentUserId),
+    unreachableAddress: isUnreachable(currentUser) ? currentUser.email : null,
   };
 }
 
@@ -86,6 +103,14 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: parsed.errors }, { status: 400 });
   }
 
+  if (parsed.data.intent === "email-switch") {
+    const { topic, on } = parsed.data;
+    if (!setEmailSwitch(db, currentUser.id, topic, on)) {
+      throw data("That email can't be switched.", { status: 400 });
+    }
+    return { switched: true };
+  }
+
   const { name, bio } = parsed.data;
 
   db
@@ -98,7 +123,8 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Settings({ loaderData }: Route.ComponentProps) {
-  const { user, refundRequests } = loaderData;
+  const { user, refundRequests, emailSwitches, unreachableAddress } =
+    loaderData;
   const openCount = refundRequests.filter(
     (refundRequest) => refundRequest.status === RefundStatus.Open
   ).length;
@@ -139,6 +165,7 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardHeader>
         <CardContent>
           <fetcher.Form method="post" className="space-y-4">
+            <input type="hidden" name="intent" value="profile" />
             <div className="space-y-2">
               <Label htmlFor="name">Name</Label>
               <Input
@@ -188,6 +215,11 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardContent>
       </Card>
 
+      <NotificationsCard
+        emailSwitches={emailSwitches}
+        unreachableAddress={unreachableAddress}
+      />
+
       {refundRequests.length > 0 && (
         <Card className="mt-8 max-w-md">
           <CardHeader>
@@ -236,6 +268,88 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
     </div>
+  );
+}
+
+function NotificationsCard({
+  emailSwitches,
+  unreachableAddress,
+}: {
+  emailSwitches: EmailSwitch[];
+  unreachableAddress: string | null;
+}) {
+  const hasLocked = emailSwitches.some((emailSwitch) => emailSwitch.locked);
+
+  return (
+    <Card id="notifications" className="mt-8 max-w-md scroll-mt-6">
+      <CardHeader>
+        <h2 className="text-lg font-semibold">Notifications</h2>
+        <p className="text-sm text-muted-foreground">
+          Every Notification appears in Cadence. Choose which ones are also
+          emailed to you. Changes apply from now on.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {unreachableAddress && (
+          <p className="rounded-md bg-amber-100 p-3 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
+            We can't email you at {unreachableAddress} — your Notifications
+            still appear here.
+          </p>
+        )}
+        <ul className="divide-y">
+          {emailSwitches.map((emailSwitch) => (
+            <EmailSwitchRow key={emailSwitch.topic} emailSwitch={emailSwitch} />
+          ))}
+        </ul>
+        {hasLocked && (
+          <p className="text-xs text-muted-foreground">
+            We always email you about refunds, because they change what you
+            paid for or can access.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function EmailSwitchRow({ emailSwitch }: { emailSwitch: EmailSwitch }) {
+  const fetcher = useFetcher();
+  // Show the switch where it's going while the change is saved.
+  const pending = fetcher.formData?.get("on");
+  const on = pending === undefined || pending === null
+    ? emailSwitch.on
+    : pending === "true";
+  const id = `email-switch-${emailSwitch.topic}`;
+
+  return (
+    <li className="flex items-center justify-between gap-4 py-2">
+      <label
+        htmlFor={id}
+        className={
+          emailSwitch.locked ? "text-sm text-muted-foreground" : "text-sm"
+        }
+      >
+        Email me about {emailSwitch.label}
+      </label>
+      <input
+        id={id}
+        type="checkbox"
+        role="switch"
+        className="size-4 accent-primary disabled:opacity-50"
+        checked={on}
+        disabled={emailSwitch.locked}
+        onChange={(event) =>
+          fetcher.submit(
+            {
+              intent: "email-switch",
+              topic: emailSwitch.topic,
+              on: String(event.currentTarget.checked),
+            },
+            { method: "post" }
+          )
+        }
+      />
+    </li>
   );
 }
 

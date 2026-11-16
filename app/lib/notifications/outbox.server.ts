@@ -13,9 +13,9 @@ import {
   type MailFailure,
   type MailTransport,
 } from "~/lib/mailer.server";
-import { KINDS } from "./catalogue";
 import { renderEmailCopy } from "./email";
 import type { Db, Queryable } from "./notifications.server";
+import { isEmailWanted } from "./preferences.server";
 
 // ─── Email outbox ───
 // Email copies of Notifications go through an outbox, so a mail failure can
@@ -39,8 +39,9 @@ export function isUnreachable(user: {
 
 /**
  * Queues the email copy of a new Notification when one is due: its kind is
- * emailed by default or always emailed, and the recipient is reachable. Call
- * it in the transaction that creates the Notification.
+ * always emailed or the recipient's switch for it is on (its default unless
+ * they changed it), and the recipient is reachable. Call it in the
+ * transaction that creates the Notification.
  */
 export function queueEmailCopy(
   db: Queryable,
@@ -49,9 +50,7 @@ export function queueEmailCopy(
   recipientUserId: number,
   now: Date
 ): void {
-  const info = KINDS[kind];
-  // Preferences (switched-off kinds) are checked here too, once they exist.
-  if (!info.emailByDefault && !info.alwaysEmailed) return;
+  if (!isEmailWanted(db, recipientUserId, kind)) return;
 
   const recipient = db
     .select({
@@ -211,6 +210,11 @@ async function sendOne(
     drop(db, copy, EmailOutboxEndReason.Read);
     return "dropped";
   }
+  // Always-emailed kinds are always wanted, so they are never dropped here.
+  if (!isEmailWanted(db, due.recipientUserId, due.kind)) {
+    drop(db, copy, EmailOutboxEndReason.SwitchedOff);
+    return "dropped";
+  }
   if (isUnreachable(due)) {
     drop(db, copy, EmailOutboxEndReason.Unreachable);
     return "dropped";
@@ -219,7 +223,12 @@ async function sendOne(
   if (!claim(db, copy, now)) return null;
 
   const attempts = copy.attempts + 1;
-  const content = renderEmailCopy(due.kind, due.data, copy.notificationId);
+  const content = renderEmailCopy(
+    due.kind,
+    due.data,
+    copy.notificationId,
+    due.recipientUserId
+  );
 
   try {
     const { messageId } = await transport.send({ to: due.email, ...content });
@@ -272,8 +281,9 @@ async function sendOne(
 
 /**
  * Sends the email copies that are due at `now` and records each outcome.
- * Before each attempt it drops a copy whose Notification is already read, or
- * whose recipient has become unreachable. Transient failures are retried with
+ * Before each attempt it drops a copy whose Notification is already read,
+ * whose kind the recipient has switched off since, or whose recipient has
+ * become unreachable. Transient failures are retried with
  * backoff for about a day; other failures are given up at once.
  */
 export async function sendDueEmails(
