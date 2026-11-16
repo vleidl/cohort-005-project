@@ -121,6 +121,48 @@ export function listUnread(
     .map(toView);
 }
 
+/** Which of a person's Notifications to list: all, or the Important ones. */
+export type NotificationFilter = "all" | "important";
+
+const IMPORTANT_KINDS = (Object.keys(KINDS) as NotificationKind[]).filter(
+  (kind) => KINDS[kind].important
+);
+
+/**
+ * A person's Notifications, read and unread, newest first: the Notifications
+ * page. "important" is its "Needs action" tab. Listing marks nothing read.
+ */
+export function listNotifications(
+  db: Queryable,
+  recipientUserId: number,
+  filter: NotificationFilter
+): NotificationView[] {
+  return db
+    .select()
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.recipientUserId, recipientUserId),
+        filter === "important"
+          ? inArray(notifications.kind, IMPORTANT_KINDS)
+          : undefined
+      )
+    )
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .all()
+    .map(toView);
+}
+
+/** How many Notifications a person has, read or not: "See all (n)". */
+export function countAll(db: Queryable, recipientUserId: number): number {
+  const result = db
+    .select({ count: sql<number>`count(*)` })
+    .from(notifications)
+    .where(eq(notifications.recipientUserId, recipientUserId))
+    .get();
+  return result?.count ?? 0;
+}
+
 export type MarkReadResult = { ok: true; link: string } | { ok: false };
 
 /**

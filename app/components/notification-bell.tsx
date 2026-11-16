@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useFetcher } from "react-router";
+import { Link, useFetcher } from "react-router";
 import { Popover } from "radix-ui";
 import { Bell, BellDot } from "lucide-react";
 import { formatRelativeTime } from "~/lib/utils";
@@ -10,11 +10,13 @@ import type { loader as unreadCountLoader } from "~/routes/api.notifications.unr
 // The bell in the sidebar header, for every role. Its number starts from the
 // app layout's loader and is kept fresh by polling the small unread-count
 // route through a fetcher, which never reruns the layout's loader. The popup
-// lists unread Notifications only, newest first.
+// lists unread Notifications only, newest first; its footer opens the
+// Notifications page, the only way in to it.
 
 const POLL_INTERVAL_MS = 30_000;
 const UNREAD_COUNT_URL = "/api/notifications/unread-count";
 const NOTIFICATIONS_URL = "/api/notifications";
+const NOTIFICATIONS_PAGE_URL = "/notifications";
 
 export function NotificationBell({ unreadCount }: { unreadCount: number }) {
   const count = useFreshUnreadCount(unreadCount);
@@ -30,6 +32,7 @@ export function NotificationBell({ unreadCount }: { unreadCount: number }) {
   }, [open, count]);
 
   const notifications = list.data?.notifications;
+  const total = list.data?.total;
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -90,6 +93,13 @@ export function NotificationBell({ unreadCount }: { unreadCount: number }) {
               ))
             )}
           </ul>
+          <Link
+            to={NOTIFICATIONS_PAGE_URL}
+            onClick={() => setOpen(false)}
+            className="border-t px-4 py-2.5 text-center text-sm font-medium text-primary hover:bg-accent"
+          >
+            See all Notifications{total === undefined ? "" : ` (${total})`}
+          </Link>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -137,7 +147,7 @@ function UnreadBadge({ count }: { count: number }) {
   );
 }
 
-function KindTag({ notification }: { notification: NotificationView }) {
+export function KindTag({ notification }: { notification: NotificationView }) {
   if (notification.nudge) {
     return (
       <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-800 dark:bg-sky-900 dark:text-sky-100">
