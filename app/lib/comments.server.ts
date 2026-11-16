@@ -6,14 +6,20 @@ import {
   courses,
   lessons,
   modules,
+  NotificationKind,
+  NotificationSubjectType,
   users,
   UserRole,
 } from "~/db/schema";
 import { MAX_COMMENT_LENGTH, MIN_COMMENT_LENGTH } from "~/lib/comments";
+import {
+  createNotification,
+  markReadBySubject,
+} from "~/lib/notifications/notifications.server";
 
 // ─── Comments ───
-// Posting a Comment or a Reply on a lesson. See GLOSSARY.md for Comment,
-// Reply and Question.
+// Posting a Comment or a Reply on a lesson, and the Notifications that go
+// with it. See GLOSSARY.md for Comment, Reply and Question.
 //
 // Every function takes the database first, so tests can hand in an in-memory
 // one. Uses positional parameters (project convention).
@@ -43,24 +49,33 @@ export function assertValidCommentBody(body: string): string {
   return trimmed;
 }
 
-// Throws an Error whose message is safe to show the poster.
+// Posts the Comment and, in the same transaction, notifies the author of the
+// Comment a Reply answers and the Instructor of a new Question. A Reply by the
+// course's Instructor or a Platform Admin answers the Question, so its New
+// Question Notification is marked read. Throws an Error whose message is safe
+// to show the poster.
 export function postComment(
   db: Db,
   userId: number,
   lessonId: number,
   parentId: number | null,
-  body: string
+  body: string,
+  now: Date
 ): PostedComment {
   const trimmed = assertValidCommentBody(body);
 
-  const course = db
-    .select({ instructorId: courses.instructorId })
+  const lesson = db
+    .select({
+      title: lessons.title,
+      courseSlug: courses.slug,
+      instructorId: courses.instructorId,
+    })
     .from(lessons)
     .innerJoin(modules, eq(lessons.moduleId, modules.id))
     .innerJoin(courses, eq(modules.courseId, courses.id))
     .where(eq(lessons.id, lessonId))
     .get();
-  if (!course) {
+  if (!lesson) {
     throw new Error("Lesson not found");
   }
 
@@ -83,26 +98,80 @@ export function postComment(
     parentAuthorId = parent.userId;
   }
 
-  const comment = db
-    .insert(comments)
-    .values({ userId, lessonId, parentId, body: trimmed })
-    .returning()
-    .get();
-
-  return {
-    comment,
-    parentAuthorId,
-    isQuestion:
-      parentId === null && !isStaffAuthor(db, userId, course.instructorId),
-  };
-}
-
-function isStaffAuthor(db: Db, userId: number, instructorId: number): boolean {
-  if (userId === instructorId) return true;
   const author = db
-    .select({ role: users.role })
+    .select({ name: users.name, role: users.role })
     .from(users)
     .where(eq(users.id, userId))
     .get();
-  return author?.role === UserRole.Admin;
+  if (!author) {
+    throw new Error("User not found");
+  }
+
+  const isStaffAuthor =
+    userId === lesson.instructorId || author.role === UserRole.Admin;
+  const isQuestion = parentId === null && !isStaffAuthor;
+
+  const comment = db.transaction((tx) => {
+    const inserted = tx
+      .insert(comments)
+      .values({
+        userId,
+        lessonId,
+        parentId,
+        body: trimmed,
+        createdAt: now.toISOString(),
+      })
+      .returning()
+      .get();
+
+    if (parentAuthorId !== null && parentAuthorId !== userId) {
+      createNotification(
+        tx,
+        {
+          recipientUserId: parentAuthorId,
+          kind: NotificationKind.CommentReply,
+          data: {
+            replierName: author.name,
+            lessonTitle: lesson.title,
+            courseSlug: lesson.courseSlug,
+            lessonId,
+            replyId: inserted.id,
+          },
+          subject: commentSubject(inserted.id),
+        },
+        now
+      );
+    }
+
+    // Answering a Question: nobody needs to act on it any more.
+    if (parentId !== null && isStaffAuthor) {
+      markReadBySubject(
+        tx,
+        [NotificationKind.NewQuestion],
+        commentSubject(parentId),
+        now
+      );
+    }
+
+    if (isQuestion) {
+      createNotification(
+        tx,
+        {
+          recipientUserId: lesson.instructorId,
+          kind: NotificationKind.NewQuestion,
+          data: { askerName: author.name, lessonTitle: lesson.title },
+          subject: commentSubject(inserted.id),
+        },
+        now
+      );
+    }
+
+    return inserted;
+  });
+
+  return { comment, parentAuthorId, isQuestion };
+}
+
+function commentSubject(commentId: number) {
+  return { type: NotificationSubjectType.Comment, id: commentId };
 }

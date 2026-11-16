@@ -2,6 +2,7 @@ import { z } from "zod";
 import { NotificationKind } from "~/db/schema";
 import { MAX_RATING } from "~/lib/ratings";
 import { formatPrice } from "~/lib/utils";
+import { commentAnchor } from "~/lib/comments";
 
 // ─── The kind catalogue ───
 // Everything Cadence knows about each Notification kind lives here, in code,
@@ -157,6 +158,20 @@ const lastUnclaimedSeatClaimedSchema = z.object({
   totalSeats: z.number().int(),
 });
 
+const commentReplySchema = z.object({
+  replierName: z.string(),
+  lessonTitle: z.string(),
+  courseSlug: z.string(),
+  lessonId: z.number().int(),
+  /** The Reply's own Comment id, for its anchor on the lesson page. */
+  replyId: z.number().int(),
+});
+
+const newQuestionSchema = z.object({
+  askerName: z.string(),
+  lessonTitle: z.string(),
+});
+
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
   [K.FirstLessonVideo]: z.infer<typeof firstLessonVideoSchema>;
@@ -167,6 +182,8 @@ export type NotificationDataByKind = {
   >;
   [K.SeatClaimed]: z.infer<typeof seatClaimedSchema>;
   [K.LastUnclaimedSeatClaimed]: z.infer<typeof lastUnclaimedSeatClaimedSchema>;
+  [K.CommentReply]: z.infer<typeof commentReplySchema>;
+  [K.NewQuestion]: z.infer<typeof newQuestionSchema>;
 };
 
 /** The kinds that can be created so far. */
@@ -303,7 +320,52 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       link: `/courses/${data.courseSlug}/purchase?mode=team`,
     };
   },
+  [K.CommentReply]: renderCommentReply,
+  [K.NewQuestion]: renderNewQuestion,
 };
+
+function renderCommentReply(raw: unknown): RenderedNotification {
+  const parsed = commentReplySchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "Someone replied to your comment" }],
+      actionLabel: "View reply",
+      link: "/",
+    };
+  }
+  const data = parsed.data;
+  return {
+    text: [
+      { text: data.replierName, bold: true },
+      { text: " replied to your comment on " },
+      { text: data.lessonTitle, bold: true },
+    ],
+    actionLabel: "View reply",
+    link: `/courses/${data.courseSlug}/lessons/${data.lessonId}#${commentAnchor(data.replyId)}`,
+  };
+}
+
+function renderNewQuestion(raw: unknown): RenderedNotification {
+  const link = "/instructor/questions";
+  const parsed = newQuestionSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      text: [{ text: "Someone asked a question" }],
+      actionLabel: "Answer",
+      link,
+    };
+  }
+  const data = parsed.data;
+  return {
+    text: [
+      { text: data.askerName, bold: true },
+      { text: " asked a question on " },
+      { text: data.lessonTitle, bold: true },
+    ],
+    actionLabel: "Answer",
+    link,
+  };
+}
 
 function renderFirstCourseRating(raw: unknown): RenderedNotification {
   const link = "/instructor/analytics";
