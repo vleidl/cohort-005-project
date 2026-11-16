@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
-import { RefundStatus, UserRole } from "~/db/schema";
-import { claimSeat } from "./seats.server";
+import { NotificationKind, RefundStatus, UserRole } from "~/db/schema";
+import { buyTeamLicence as buyTeamLicenceFor, claimSeat } from "./seats.server";
+import { listUnread } from "~/lib/notifications/notifications.server";
+
+const NOW = new Date("2026-03-01T12:00:00Z");
 
 type TestDb = ReturnType<typeof createTestDb>;
 
@@ -29,37 +32,29 @@ function addStudent(name: string) {
 }
 
 function buyTeamLicence(seats: number, country: string | null = "DE") {
-  const team = db.insert(schema.teams).values({}).returning().get();
-  const purchase = db
-    .insert(schema.purchases)
-    .values({
-      userId: teamAdmin.id,
-      courseId: base.course.id,
-      amountPaid: 7900 * seats,
-      country,
-    })
-    .returning()
-    .get();
-  const codes = Array.from({ length: seats }, (_, i) => {
-    const code = `SEAT-${purchase.id}-${i}`;
-    db.insert(schema.coupons)
-      .values({
-        teamId: team.id,
-        courseId: base.course.id,
-        code,
-        purchaseId: purchase.id,
-      })
-      .run();
-    return code;
-  });
-  return { purchase, codes };
+  const { purchase, seats: bought } = buyTeamLicenceFor(
+    db,
+    teamAdmin.id,
+    base.course.id,
+    7900 * seats,
+    country,
+    seats,
+    NOW
+  );
+  return { purchase, codes: bought.map((seat) => seat.code) };
+}
+
+function lastSeatNotifications() {
+  return listUnread(db, teamAdmin.id).filter(
+    (n) => n.kind === NotificationKind.LastUnclaimedSeatClaimed
+  );
 }
 
 describe("claimSeat", () => {
   it("enrols the Student and reports the Team Admin and the Seat counts", () => {
     const { purchase, codes } = buyTeamLicence(3);
 
-    const result = claimSeat(db, codes[0], base.user.id, "DE");
+    const result = claimSeat(db, codes[0], base.user.id, "DE", NOW);
 
     if (!result.ok) throw new Error(result.error);
     expect(result.enrollment.userId).toBe(base.user.id);
@@ -75,9 +70,9 @@ describe("claimSeat", () => {
 
   it("counts every claim on the Team Licence, up to the last Unclaimed Seat", () => {
     const { codes } = buyTeamLicence(2);
-    claimSeat(db, codes[0], addStudent("Sam").id, "DE");
+    claimSeat(db, codes[0], addStudent("Sam").id, "DE", NOW);
 
-    const result = claimSeat(db, codes[1], base.user.id, "DE");
+    const result = claimSeat(db, codes[1], base.user.id, "DE", NOW);
 
     if (!result.ok) throw new Error(result.error);
     expect(result.claimedSeats).toBe(2);
@@ -86,9 +81,9 @@ describe("claimSeat", () => {
 
   it("refuses a Claimed Seat", () => {
     const { codes } = buyTeamLicence(2);
-    claimSeat(db, codes[0], addStudent("Sam").id, "DE");
+    claimSeat(db, codes[0], addStudent("Sam").id, "DE", NOW);
 
-    const result = claimSeat(db, codes[0], base.user.id, "DE");
+    const result = claimSeat(db, codes[0], base.user.id, "DE", NOW);
 
     expect(result).toEqual({
       ok: false,
@@ -106,7 +101,7 @@ describe("claimSeat", () => {
       })
       .run();
 
-    const result = claimSeat(db, codes[0], base.user.id, "DE");
+    const result = claimSeat(db, codes[0], base.user.id, "DE", NOW);
 
     expect(result.ok).toBe(false);
   });
@@ -117,7 +112,7 @@ describe("claimSeat", () => {
       .values({ userId: base.user.id, courseId: base.course.id })
       .run();
 
-    const result = claimSeat(db, codes[0], base.user.id, "DE");
+    const result = claimSeat(db, codes[0], base.user.id, "DE", NOW);
 
     expect(result).toEqual({
       ok: false,
@@ -128,15 +123,86 @@ describe("claimSeat", () => {
   it("refuses a Student in a different country from the Team Admin", () => {
     const { codes } = buyTeamLicence(2, "DE");
 
-    const result = claimSeat(db, codes[0], base.user.id, "FR");
+    const result = claimSeat(db, codes[0], base.user.id, "FR", NOW);
 
     expect(result.ok).toBe(false);
   });
 
   it("refuses a code that isn't a Seat", () => {
-    expect(claimSeat(db, "NOPE", base.user.id, "DE")).toEqual({
+    expect(claimSeat(db, "NOPE", base.user.id, "DE", NOW)).toEqual({
       ok: false,
       error: "Coupon not found",
     });
+  });
+});
+
+describe("claimSeat notifies the Team Admin", () => {
+  it("tells the Team Admin who claimed a Seat and how many are claimed", () => {
+    const { codes } = buyTeamLicence(3);
+
+    claimSeat(db, codes[0], base.user.id, "DE", NOW);
+
+    const unread = listUnread(db, teamAdmin.id);
+    expect(unread).toHaveLength(1);
+    expect(unread[0].kind).toBe(NotificationKind.SeatClaimed);
+    expect(unread[0].important).toBe(false);
+    expect(unread[0].text).toEqual([
+      { text: "Test User", bold: true },
+      { text: " claimed a Seat on " },
+      { text: "Test Course", bold: true },
+      { text: " (1 of 3)" },
+    ]);
+    expect(unread[0].actionLabel).toBe("View team");
+    expect(unread[0].link).toBe("/team");
+  });
+
+  it("tells the Team Admin, once, when two claims take the last Unclaimed Seats", () => {
+    const { codes } = buyTeamLicence(2);
+
+    claimSeat(db, codes[0], addStudent("Sam").id, "DE", NOW);
+    claimSeat(db, codes[1], base.user.id, "DE", NOW);
+
+    const lastSeat = lastSeatNotifications();
+    expect(lastSeat).toHaveLength(1);
+    expect(lastSeat[0].important).toBe(true);
+    expect(lastSeat[0].text).toEqual([
+      { text: "The last Seat on " },
+      { text: "Test Course", bold: true },
+      { text: " was claimed (2 of 2)" },
+    ]);
+    expect(lastSeat[0].actionLabel).toBe("Buy more Seats");
+    expect(lastSeat[0].link).toBe("/courses/test-course/purchase?mode=team");
+  });
+
+  it("tells the Team Admin nothing about a blocked claim", () => {
+    const { codes } = buyTeamLicence(1);
+    db.insert(schema.enrollments)
+      .values({ userId: base.user.id, courseId: base.course.id })
+      .run();
+
+    claimSeat(db, codes[0], base.user.id, "DE", NOW);
+
+    expect(listUnread(db, teamAdmin.id)).toEqual([]);
+  });
+
+  it("marks the last Seat Notification read once more Seats are bought", () => {
+    const { codes } = buyTeamLicence(1);
+    claimSeat(db, codes[0], base.user.id, "DE", NOW);
+    expect(lastSeatNotifications()).toHaveLength(1);
+
+    buyTeamLicence(5);
+
+    expect(lastSeatNotifications()).toEqual([]);
+  });
+
+  it("marks the last Seat Notification read once another of the Team Admin's Seats on the course is claimed", () => {
+    const larger = buyTeamLicence(5);
+    const smaller = buyTeamLicence(1);
+    claimSeat(db, smaller.codes[0], base.user.id, "DE", NOW);
+    expect(lastSeatNotifications()).toHaveLength(1);
+
+    claimSeat(db, larger.codes[0], addStudent("Sam").id, "DE", NOW);
+
+    expect(lastSeatNotifications()).toEqual([]);
   });
 });

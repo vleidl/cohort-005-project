@@ -118,8 +118,24 @@ const newOpenRefundRequestSchema = z.object({
   purchaseKind: purchaseKindSchema,
 });
 
+const seatClaimedSchema = z.object({
+  studentName: z.string(),
+  courseTitle: z.string(),
+  /** Claimed Seats on the Team Licence, this claim included. */
+  claimedSeats: z.number().int(),
+  totalSeats: z.number().int(),
+});
+
+const lastUnclaimedSeatClaimedSchema = z.object({
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+  totalSeats: z.number().int(),
+});
+
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
+  [K.SeatClaimed]: z.infer<typeof seatClaimedSchema>;
+  [K.LastUnclaimedSeatClaimed]: z.infer<typeof lastUnclaimedSeatClaimedSchema>;
 };
 
 /** The kinds that can be created so far. */
@@ -169,6 +185,50 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       ],
       actionLabel: "Decide",
       link,
+    };
+  },
+  [K.SeatClaimed]: (raw) => {
+    const link = "/team";
+    const actionLabel = "View team";
+    const parsed = seatClaimedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "A Student claimed a Seat on your Team Licence" }],
+        actionLabel,
+        link,
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.studentName, bold: true },
+        { text: " claimed a Seat on " },
+        { text: data.courseTitle, bold: true },
+        { text: ` (${data.claimedSeats} of ${data.totalSeats})` },
+      ],
+      actionLabel,
+      link,
+    };
+  },
+  [K.LastUnclaimedSeatClaimed]: (raw) => {
+    const actionLabel = "Buy more Seats";
+    const parsed = lastUnclaimedSeatClaimedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "The last Seat on your Team Licence was claimed" }],
+        actionLabel,
+        link: "/team",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: "The last Seat on " },
+        { text: data.courseTitle, bold: true },
+        { text: ` was claimed (${data.totalSeats} of ${data.totalSeats})` },
+      ],
+      actionLabel,
+      link: `/courses/${data.courseSlug}/purchase?mode=team`,
     };
   },
 };
