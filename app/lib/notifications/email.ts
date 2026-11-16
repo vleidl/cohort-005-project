@@ -1,5 +1,10 @@
 import type { NotificationKind } from "~/db/schema";
-import { KINDS, renderNotification, type TextSegment } from "./catalogue";
+import {
+  KINDS,
+  renderNotification,
+  type NotificationTopic,
+  type TextSegment,
+} from "./catalogue";
 import { offLinkUrl } from "./off-links.server";
 
 // ─── Email copies ───
@@ -26,6 +31,13 @@ const SETTINGS_PATH = "/settings#notifications";
 
 const ALWAYS_EMAILED_FOOTER =
   "We always email you about refunds, because they change what you paid for or can access.";
+
+/** The off-link's words. The Nudges switch stops Nudges in the app too. */
+function offLinkLabel(topic: NotificationTopic, switchLabel: string): string {
+  return topic === "nudges"
+    ? "Stop sending me these nudges (in the app too)"
+    : `Stop emailing me about ${switchLabel}`;
+}
 
 function plainText(segments: TextSegment[]): string {
   return segments.map((segment) => segment.text).join("");
@@ -58,7 +70,7 @@ export function renderEmailCopy(
 
   const footer = [
     ...(info.alwaysEmailed ? [ALWAYS_EMAILED_FOOTER] : []),
-    ...(offLink ? [`Stop emailing me about ${info.switchLabel}: ${offLink}`] : []),
+    ...(offLink ? [`${offLinkLabel(info.topic, info.switchLabel)}: ${offLink}`] : []),
     `Notification settings: ${site}${SETTINGS_PATH}`,
   ];
 

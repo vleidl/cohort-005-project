@@ -329,7 +329,9 @@ function EmailSwitchRow({ emailSwitch }: { emailSwitch: EmailSwitch }) {
           emailSwitch.locked ? "text-sm text-muted-foreground" : "text-sm"
         }
       >
-        Email me about {emailSwitch.label}
+        {emailSwitch.bothChannels
+          ? `Send me ${emailSwitch.label} (in the app and by email)`
+          : `Email me about ${emailSwitch.label}`}
       </label>
       <input
         id={id}

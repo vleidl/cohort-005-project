@@ -205,6 +205,22 @@ const newQuestionSchema = z.object({
   lessonTitle: z.string(),
 });
 
+const nudgeNotStartedSchema = z.object({
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+  /** The first lesson in the course that has a video. */
+  lessonId: z.number().int(),
+});
+
+const nudgeStalledSchema = z.object({
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+  /** The next lesson the Student hasn't completed. */
+  lessonId: z.number().int(),
+  /** Lessons completed, as a whole percentage of the course's lessons. */
+  percentComplete: z.number().int(),
+});
+
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
   [K.RefundRequestApproved]: z.infer<typeof refundRequestApprovedSchema>;
@@ -219,6 +235,8 @@ export type NotificationDataByKind = {
   [K.LastUnclaimedSeatClaimed]: z.infer<typeof lastUnclaimedSeatClaimedSchema>;
   [K.CommentReply]: z.infer<typeof commentReplySchema>;
   [K.NewQuestion]: z.infer<typeof newQuestionSchema>;
+  [K.NudgeNotStarted]: z.infer<typeof nudgeNotStartedSchema>;
+  [K.NudgeStalled]: z.infer<typeof nudgeStalledSchema>;
 };
 
 /** The kinds that can be created so far. */
@@ -436,6 +454,53 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
 
   [K.CommentReply]: renderCommentReply,
   [K.NewQuestion]: renderNewQuestion,
+
+  [K.NudgeNotStarted]: (raw) => {
+    const actionLabel = "Start";
+    const parsed = nudgeNotStartedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "You haven't started one of your courses yet" }],
+        actionLabel,
+        link: "/dashboard",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: "You haven't started " },
+        { text: data.courseTitle, bold: true },
+        { text: " yet" },
+      ],
+      emailSentence: `You haven't started "${data.courseTitle}" yet.`,
+      actionLabel,
+      link: `/courses/${data.courseSlug}/lessons/${data.lessonId}`,
+    };
+  },
+
+  [K.NudgeStalled]: (raw) => {
+    const actionLabel = "Resume";
+    const parsed = nudgeStalledSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "You haven't watched one of your courses for a week" }],
+        actionLabel,
+        link: "/dashboard",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: "You haven't watched " },
+        { text: data.courseTitle, bold: true },
+        { text: " for a week" },
+      ],
+      emailSentence: `You haven't watched "${data.courseTitle}" for a week.`,
+      emailExtraLine: `You're ${data.percentComplete}% of the way through.`,
+      actionLabel,
+      link: `/courses/${data.courseSlug}/lessons/${data.lessonId}`,
+    };
+  },
 };
 
 /** "Your refund request for <course> was <decision>", shared by both decisions. */

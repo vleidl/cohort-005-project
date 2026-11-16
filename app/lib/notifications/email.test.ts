@@ -121,6 +121,30 @@ describe("the email copy of a Notification", () => {
     expect(headers).toEqual({});
   });
 
+  it("tells a Stalled Student how far through they are, and offers to stop Nudges in the app too", () => {
+    const lines = bodyLines(NotificationKind.NudgeStalled, {
+      courseTitle: "CSS Grid Mastery",
+      courseSlug: "css",
+      lessonId: 4,
+      percentComplete: 40,
+    });
+
+    expect(lines.slice(0, 4)).toEqual([
+      'You haven\'t watched "CSS Grid Mastery" for a week.',
+      "You're 40% of the way through.",
+      "",
+      "Resume: https://cadence.dev/notifications/7/open",
+    ]);
+    const [rule, stop, settings] = lines.slice(-3);
+    expect(rule).toBe("—");
+    expect(stop).toMatch(
+      /^Stop sending me these nudges \(in the app too\): https:\/\/cadence\.dev\/email-off\?user=3&topic=nudges&sig=[0-9a-f]{64}$/
+    );
+    expect(settings).toBe(
+      "Notification settings: https://cadence.dev/settings#notifications"
+    );
+  });
+
   it("still renders a Notification whose data is from an older shape", () => {
     const { subject, body } = renderEmailCopy(
       NotificationKind.RefundRequestApproved,

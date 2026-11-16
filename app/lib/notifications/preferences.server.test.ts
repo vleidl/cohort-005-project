@@ -39,13 +39,14 @@ function switchesOf(userId: number) {
 }
 
 describe("the email switches a person sees", () => {
-  it("shows a Student their kinds, Important on, informational off, refund decisions locked on", () => {
+  it("shows a Student their kinds, Important on, informational off, refund decisions locked on, and Nudges on", () => {
     expect(switchesOf(base.user.id)).toEqual([
       ["replies to my comments", true, false],
       ["new videos in my courses", false, false],
       ["archived courses", true, false],
       ["approved refund requests", true, true],
       ["declined refund requests", true, true],
+      ["nudges", true, false],
     ]);
   });
 
@@ -78,6 +79,7 @@ describe("the email switches a person sees", () => {
       ["declined refund requests", true, true],
       ["seats being claimed", false, false],
       ["running out of seats", true, false],
+      ["nudges", true, false],
     ]);
   });
 
@@ -167,6 +169,24 @@ describe("setting a switch", () => {
       )
     ).toBe(false);
     expect(isTopicOn(db, base.user.id, NotificationKind.NewQuestion)).toBe(true);
+  });
+
+  it("lets a Student switch Nudges off from Settings, in both Channels", () => {
+    expect(setEmailSwitch(db, base.user.id, "nudges", false)).toBe(true);
+
+    expect(isTopicOn(db, base.user.id, "nudges")).toBe(false);
+    expect(listEmailSwitches(db, base.user.id).at(-1)).toEqual({
+      topic: "nudges",
+      label: "nudges",
+      on: false,
+      locked: false,
+      bothChannels: true,
+    });
+  });
+
+  it("shows no Nudges switch to anyone but a Student", () => {
+    expect(setEmailSwitch(db, base.instructor.id, "nudges", false)).toBe(false);
+    expect(isTopicOn(db, base.instructor.id, "nudges")).toBe(true);
   });
 
   it("refuses to switch off an always-emailed kind", () => {
