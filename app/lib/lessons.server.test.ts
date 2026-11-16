@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
-import { CourseStatus } from "~/db/schema";
+import { CourseStatus, LessonProgressStatus, UserRole } from "~/db/schema";
+import {
+  countUnread,
+  listUnread,
+} from "~/lib/notifications/notifications.server";
 import { updateLesson } from "./lessons.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
@@ -94,5 +98,98 @@ describe("updateLesson", () => {
     expect(() => updateLesson(db, 9999, { content: "x" })).toThrow(
       "Lesson not found"
     );
+  });
+});
+
+describe("telling Students about a lesson's first video", () => {
+  const NOW = new Date("2026-03-01T12:00:00.000Z");
+
+  function addStudent(name: string) {
+    return db
+      .insert(schema.users)
+      .values({
+        name,
+        email: `${name.toLowerCase()}@example.com`,
+        role: UserRole.Student,
+      })
+      .returning()
+      .get();
+  }
+
+  function enrol(userId: number) {
+    db.insert(schema.enrollments)
+      .values({ userId, courseId: base.course.id })
+      .run();
+  }
+
+  function plainText(notification: { text: { text: string }[] }) {
+    return notification.text.map((segment) => segment.text).join("");
+  }
+
+  it("tells every enrolled Student, linking to the lesson", () => {
+    const robin = addStudent("Robin");
+    enrol(base.user.id);
+    enrol(robin.id);
+    const lesson = addLesson();
+
+    updateLesson(db, lesson.id, { videoUrl: "https://youtu.be/first" }, NOW);
+
+    for (const student of [base.user, robin]) {
+      const [notification, ...rest] = listUnread(db, student.id);
+      expect(rest).toEqual([]);
+      expect(plainText(notification)).toBe(
+        "Lesson 1 in Test Course now has a video"
+      );
+      expect(notification).toMatchObject({
+        important: false,
+        actionLabel: "Watch",
+        link: `/courses/test-course/lessons/${lesson.id}`,
+        createdAt: NOW.toISOString(),
+      });
+    }
+    expect(countUnread(db, base.instructor.id)).toBe(0);
+  });
+
+  it("doesn't tell a Lapsed Student", () => {
+    const lesson = addLesson();
+    db.insert(schema.lessonProgress)
+      .values({
+        userId: base.user.id,
+        lessonId: lesson.id,
+        status: LessonProgressStatus.InProgress,
+      })
+      .run();
+
+    updateLesson(db, lesson.id, { videoUrl: "https://youtu.be/first" }, NOW);
+
+    expect(countUnread(db, base.user.id)).toBe(0);
+  });
+
+  it("tells nobody when a video is replaced", () => {
+    enrol(base.user.id);
+    const lesson = addLesson("https://youtu.be/old");
+
+    updateLesson(db, lesson.id, { videoUrl: "https://youtu.be/new" }, NOW);
+
+    expect(countUnread(db, base.user.id)).toBe(0);
+  });
+
+  it("tells nobody when the update leaves the video alone", () => {
+    enrol(base.user.id);
+    const lesson = addLesson();
+
+    updateLesson(db, lesson.id, { content: "Some notes" }, NOW);
+
+    expect(countUnread(db, base.user.id)).toBe(0);
+  });
+
+  it("tells nobody when the course is a Draft", () => {
+    setCourseStatus(CourseStatus.Draft);
+    enrol(base.user.id);
+    const lesson = addLesson();
+
+    updateLesson(db, lesson.id, { videoUrl: "https://youtu.be/first" }, NOW);
+
+    expect(countUnread(db, base.user.id)).toBe(0);
   });
 });
