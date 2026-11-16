@@ -3,8 +3,10 @@ import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { NotificationKind, NotificationSubjectType, UserRole } from "~/db/schema";
 import {
+  countAll,
   countUnread,
   createNotification,
+  listNotifications,
   listUnread,
   markAllRead,
   markRead,
@@ -93,6 +95,75 @@ describe("listing unread Notifications", () => {
       actionLabel: "Decide",
       link: "/admin/refunds?status=open",
     });
+  });
+});
+
+/**
+ * An informational Notification. Inserted directly because no informational
+ * kind can be created through the module yet; it is setup, not the behaviour
+ * under test.
+ */
+function notifyOfSeatClaimed(recipientUserId: number, when = NOW) {
+  return db
+    .insert(schema.notifications)
+    .values({
+      kind: NotificationKind.SeatClaimed,
+      recipientUserId,
+      data: {},
+      subjectType: NotificationSubjectType.Purchase,
+      subjectId: 1,
+      createdAt: when.toISOString(),
+    })
+    .returning({ id: schema.notifications.id })
+    .get().id;
+}
+
+describe("listing a person's Notifications", () => {
+  it("lists read and unread Notifications of that person only, newest first", () => {
+    const older = notifyOfRefundRequest(platformAdmin.id, 1, minutesAfter(0));
+    const informational = notifyOfSeatClaimed(platformAdmin.id, minutesAfter(5));
+    const newer = notifyOfRefundRequest(platformAdmin.id, 2, minutesAfter(10));
+    notifyOfRefundRequest(base.user.id, 3, minutesAfter(15));
+    markRead(db, older, platformAdmin.id, minutesAfter(20));
+
+    const listed = listNotifications(db, platformAdmin.id, "all");
+
+    expect(listed.map((n) => n.id)).toEqual([newer, informational, older]);
+    expect(listed.map((n) => n.readAt)).toEqual([
+      null,
+      null,
+      minutesAfter(20).toISOString(),
+    ]);
+  });
+
+  it("lists only Important Notifications when asked for those", () => {
+    const older = notifyOfRefundRequest(platformAdmin.id, 1, minutesAfter(0));
+    notifyOfSeatClaimed(platformAdmin.id, minutesAfter(5));
+    const newer = notifyOfRefundRequest(platformAdmin.id, 2, minutesAfter(10));
+    markRead(db, older, platformAdmin.id, minutesAfter(20));
+
+    const listed = listNotifications(db, platformAdmin.id, "important");
+
+    expect(listed.map((n) => n.id)).toEqual([newer, older]);
+  });
+
+  it("does not mark anything read", () => {
+    notifyOfRefundRequest(platformAdmin.id, 1);
+
+    listNotifications(db, platformAdmin.id, "all");
+
+    expect(countUnread(db, platformAdmin.id)).toBe(1);
+  });
+});
+
+describe("counting a person's Notifications", () => {
+  it("counts read and unread Notifications of that person only", () => {
+    const read = notifyOfRefundRequest(platformAdmin.id, 1);
+    notifyOfSeatClaimed(platformAdmin.id);
+    notifyOfRefundRequest(base.user.id, 2);
+    markRead(db, read, platformAdmin.id, minutesAfter(1));
+
+    expect(countAll(db, platformAdmin.id)).toBe(2);
   });
 });
 
