@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NotificationKind } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
+import { commentAnchor } from "~/lib/comments";
 
 // ─── The kind catalogue ───
 // Everything Cadence knows about each Notification kind lives here, in code,
@@ -118,8 +119,24 @@ const newOpenRefundRequestSchema = z.object({
   purchaseKind: purchaseKindSchema,
 });
 
+const commentReplySchema = z.object({
+  replierName: z.string(),
+  lessonTitle: z.string(),
+  courseSlug: z.string(),
+  lessonId: z.number().int(),
+  /** The Reply's own Comment id, for its anchor on the lesson page. */
+  replyId: z.number().int(),
+});
+
+const newQuestionSchema = z.object({
+  askerName: z.string(),
+  lessonTitle: z.string(),
+});
+
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
+  [K.CommentReply]: z.infer<typeof commentReplySchema>;
+  [K.NewQuestion]: z.infer<typeof newQuestionSchema>;
 };
 
 /** The kinds that can be created so far. */
@@ -168,6 +185,47 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
         { text: ` (${PURCHASE_KIND_LABELS[data.purchaseKind]})` },
       ],
       actionLabel: "Decide",
+      link,
+    };
+  },
+  [K.CommentReply]: (raw) => {
+    const parsed = commentReplySchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Someone replied to your comment" }],
+        actionLabel: "View reply",
+        link: "/",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.replierName, bold: true },
+        { text: " replied to your comment on " },
+        { text: data.lessonTitle, bold: true },
+      ],
+      actionLabel: "View reply",
+      link: `/courses/${data.courseSlug}/lessons/${data.lessonId}#${commentAnchor(data.replyId)}`,
+    };
+  },
+  [K.NewQuestion]: (raw) => {
+    const link = "/instructor/questions";
+    const parsed = newQuestionSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Someone asked a question" }],
+        actionLabel: "Answer",
+        link,
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.askerName, bold: true },
+        { text: " asked a question on " },
+        { text: data.lessonTitle, bold: true },
+      ],
+      actionLabel: "Answer",
       link,
     };
   },
