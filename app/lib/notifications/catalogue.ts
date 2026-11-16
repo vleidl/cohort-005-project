@@ -132,10 +132,25 @@ const firstCourseRatingSchema = z.object({
   rating: z.number().int(),
 });
 
+const courseArchivedSchema = z.object({
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+});
+
+const courseArchivedByPlatformAdminSchema = z.object({
+  platformAdminName: z.string(),
+  courseTitle: z.string(),
+  courseId: z.number().int(),
+});
+
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
   [K.FirstLessonVideo]: z.infer<typeof firstLessonVideoSchema>;
   [K.FirstCourseRating]: z.infer<typeof firstCourseRatingSchema>;
+  [K.CourseArchived]: z.infer<typeof courseArchivedSchema>;
+  [K.CourseArchivedByPlatformAdmin]: z.infer<
+    typeof courseArchivedByPlatformAdminSchema
+  >;
 };
 
 /** The kinds that can be created so far. */
@@ -189,6 +204,45 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
   },
   [K.FirstLessonVideo]: renderFirstLessonVideo,
   [K.FirstCourseRating]: renderFirstCourseRating,
+  [K.CourseArchived]: (raw) => {
+    const parsed = courseArchivedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "A course you're enrolled on has been archived" }],
+        actionLabel: "Open course",
+        link: "/courses",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.courseTitle, bold: true },
+        { text: " has been archived" },
+      ],
+      actionLabel: "Open course",
+      link: `/courses/${data.courseSlug}`,
+    };
+  },
+  [K.CourseArchivedByPlatformAdmin]: (raw) => {
+    const parsed = courseArchivedByPlatformAdminSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Cadence archived one of your courses" }],
+        actionLabel: "Open course editor",
+        link: "/instructor",
+      };
+    }
+    const data = parsed.data;
+    return {
+      text: [
+        { text: data.platformAdminName, bold: true },
+        { text: " archived your course " },
+        { text: data.courseTitle, bold: true },
+      ],
+      actionLabel: "Open course editor",
+      link: `/instructor/${data.courseId}`,
+    };
+  },
 };
 
 function renderFirstCourseRating(raw: unknown): RenderedNotification {
