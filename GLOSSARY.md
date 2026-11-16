@@ -28,6 +28,10 @@ _Avoid_: Admin (on its own)
 A Student's place on a course, which lets them take it. A Student has at most one Enrollment per course, whether it came from an Individual Purchase or a Claimed Seat.
 _Avoid_: Place on a course, Access
 
+**Finished**:
+An Enrollment whose Student has completed every lesson in the course. It stays Finished even if lessons are added later.
+_Avoid_: Completed, Done
+
 **Lapsed**:
 A Student who has lost their Enrollment on a course but still has progress on it.
 
@@ -110,8 +114,16 @@ _Avoid_: Unanswered comment, Ticket
 ### Notifications
 
 **Notification**:
-A message Cadence shows one person in the app about something they should know about or act on. It has exactly one recipient; one happening can lead to several Notifications, one per person who should hear about it.
+Something Cadence tells one person about because they should know about it or act on it. It has exactly one recipient; one happening can lead to several Notifications, one per person who should hear about it. It is one thing however many Channels it reaches them through.
 _Avoid_: Alert, Message, Activity, Inbox item
+
+**Channel**:
+A way a person finds out about a Notification: in the app or by email. Every Notification reaches its recipient in the app; email is an extra copy.
+_Avoid_: Medium, Transport, Delivery method
+
+**Important Notification**:
+A Notification that asks its recipient to act, or that changes their money or access. Every other Notification is informational: good to know, nothing to do.
+_Avoid_: Urgent, Critical, Priority Notification
 
 **Nudge**:
 A Notification Cadence sends a Student because time has passed without something happening, such as no watching for a while or a course left unfinished, rather than because someone did something. Only Students get Nudges.
