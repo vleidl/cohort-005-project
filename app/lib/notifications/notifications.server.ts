@@ -1,4 +1,13 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "~/db/schema";
 import {
@@ -224,6 +233,28 @@ export function markAllRead(
       )
     )
     .run();
+}
+
+/** How long a read Notification is kept, counted from when it was created. */
+export const READ_NOTIFICATION_RETENTION_DAYS = 90;
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Deletes every read Notification created more than 90 days before `now`.
+ * Unread ones are kept whatever their age. Their email copies go with them
+ * (the outbox cascades). Returns how many were deleted.
+ */
+export function clearOldReadNotifications(db: Queryable, now: Date): number {
+  const cutoff = new Date(
+    now.getTime() - READ_NOTIFICATION_RETENTION_DAYS * DAY
+  ).toISOString();
+  return db
+    .delete(notifications)
+    .where(
+      and(isNotNull(notifications.readAt), lt(notifications.createdAt, cutoff))
+    )
+    .run().changes;
 }
 
 /**

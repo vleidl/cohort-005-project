@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { MailTransport } from "~/lib/mailer.server";
-import type { Db } from "./notifications.server";
+import { clearOldReadNotifications, type Db } from "./notifications.server";
 import { sendDueEmails, type SendSummary } from "./outbox.server";
 
 // ─── Sweep ───
@@ -12,6 +12,8 @@ import { sendDueEmails, type SendSummary } from "./outbox.server";
 // the email outbox last so it also sends what the earlier steps created.
 
 export type SweepSummary = {
+  /** How many read Notifications older than 90 days were deleted. */
+  cleared: number;
   emails: SendSummary;
 };
 
@@ -20,8 +22,9 @@ export async function runSweep(
   now: Date,
   transport: MailTransport
 ): Promise<SweepSummary> {
+  const cleared = clearOldReadNotifications(db, now);
   const emails = await sendDueEmails(db, now, transport);
-  return { emails };
+  return { cleared, emails };
 }
 
 /** The environment variable holding the sweep endpoint's bearer secret. */
