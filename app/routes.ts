@@ -59,4 +59,9 @@ export default [
     "api/notifications/unread-count",
     "routes/api.notifications.unread-count.ts"
   ),
+  route("api/notifications/sweep", "routes/api.notifications.sweep.ts"),
+  route(
+    "notifications/:notificationId/open",
+    "routes/notifications.$notificationId.open.ts"
+  ),
 ] satisfies RouteConfig;

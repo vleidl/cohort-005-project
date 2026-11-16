@@ -118,8 +118,37 @@ const newOpenRefundRequestSchema = z.object({
   purchaseKind: purchaseKindSchema,
 });
 
+const refundRequestApprovedSchema = z.discriminatedUnion("purchaseKind", [
+  z.object({
+    purchaseKind: z.literal("individual_purchase"),
+    courseTitle: z.string(),
+    courseSlug: z.string(),
+    /** Integer cents (docs/adr/0005). */
+    amountRefunded: z.number().int(),
+  }),
+  z.object({
+    purchaseKind: z.literal("team_licence"),
+    courseTitle: z.string(),
+    courseSlug: z.string(),
+    /** Integer cents (docs/adr/0005). */
+    amountRefunded: z.number().int(),
+    /** The Seats that can no longer be claimed. */
+    unclaimedSeatCount: z.number().int(),
+  }),
+]);
+
+const refundRequestDeclinedSchema = z.object({
+  purchaseKind: purchaseKindSchema,
+  courseTitle: z.string(),
+  courseSlug: z.string(),
+  /** The Platform Admin's note to the buyer. */
+  decisionNote: z.string().nullable(),
+});
+
 export type NotificationDataByKind = {
   [K.NewOpenRefundRequest]: z.infer<typeof newOpenRefundRequestSchema>;
+  [K.RefundRequestApproved]: z.infer<typeof refundRequestApprovedSchema>;
+  [K.RefundRequestDeclined]: z.infer<typeof refundRequestDeclinedSchema>;
 };
 
 /** The kinds that can be created so far. */
@@ -137,6 +166,13 @@ export type RenderedNotification = {
   actionLabel: string;
   /** Where the Notification takes its recipient. */
   link: string;
+  /**
+   * The email body's first line: the same sentence as `text`, with full
+   * context. Defaults to `text` as plain text. Never quote anyone's words.
+   */
+  emailSentence?: string;
+  /** At most one extra line in the email body, after the sentence. */
+  emailExtraLine?: string;
 };
 
 type Renderer = (data: unknown) => RenderedNotification;
@@ -171,7 +207,93 @@ const RENDERERS: Partial<Record<NotificationKind, Renderer>> &
       link,
     };
   },
+
+  [K.RefundRequestApproved]: (raw) => {
+    const parsed = refundRequestApprovedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Your refund request was approved" }],
+        actionLabel: "View",
+        link: "/settings",
+      };
+    }
+    const data = parsed.data;
+    const moneyLine = `We'll send your ${formatPrice(data.amountRefunded)} back to the way you paid. It can take a few days to show in your account.`;
+
+    if (data.purchaseKind === "team_licence") {
+      const seats =
+        data.unclaimedSeatCount === 1
+          ? "its 1 Unclaimed Seat can"
+          : `its ${data.unclaimedSeatCount} Unclaimed Seats can`;
+      return {
+        ...refundDecisionRow(data, "approved"),
+        emailExtraLine: `${moneyLine} The Team Licence has ended, and ${seats} no longer be claimed.`,
+      };
+    }
+
+    return {
+      ...refundDecisionRow(data, "approved"),
+      emailExtraLine: `${moneyLine} You no longer have access to the course.`,
+    };
+  },
+
+  [K.RefundRequestDeclined]: (raw) => {
+    const parsed = refundRequestDeclinedSchema.safeParse(raw);
+    if (!parsed.success) {
+      return {
+        text: [{ text: "Your refund request was declined" }],
+        actionLabel: "View",
+        link: "/settings",
+      };
+    }
+    const data = parsed.data;
+    const row = refundDecisionRow(data, "declined");
+    const stillHave =
+      data.purchaseKind === "team_licence"
+        ? "You still have the Team Licence."
+        : "You still have the course.";
+    return {
+      ...row,
+      emailSentence: `${row.emailSentence} ${stillHave}`,
+      emailExtraLine: data.decisionNote
+        ? `Reason: ${data.decisionNote}`
+        : undefined,
+    };
+  },
 };
+
+/** "Your refund request for <course> was <decision>", shared by both decisions. */
+function refundDecisionRow(
+  data: {
+    purchaseKind: z.infer<typeof purchaseKindSchema>;
+    courseTitle: string;
+    courseSlug: string;
+  },
+  decision: "approved" | "declined"
+): RenderedNotification & { emailSentence: string } {
+  if (data.purchaseKind === "team_licence") {
+    return {
+      text: [
+        { text: "Your refund request for the " },
+        { text: data.courseTitle, bold: true },
+        { text: ` Team Licence was ${decision}` },
+      ],
+      emailSentence: `Your refund request for the "${data.courseTitle}" Team Licence was ${decision}.`,
+      actionLabel: "View team",
+      link: "/team",
+    };
+  }
+  return {
+    text: [
+      { text: "Your refund request for " },
+      { text: data.courseTitle, bold: true },
+      { text: ` was ${decision}` },
+    ],
+    emailSentence: `Your refund request for "${data.courseTitle}" was ${decision}.`,
+    actionLabel: "View course",
+    link: `/courses/${data.courseSlug}`,
+  };
+}
 
 export function renderNotification(
   kind: NotificationKind,

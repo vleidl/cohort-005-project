@@ -2,7 +2,18 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
-import { LessonProgressStatus, RefundStatus, UserRole } from "~/db/schema";
+import {
+  LessonProgressStatus,
+  NotificationKind,
+  RefundStatus,
+  UserRole,
+} from "~/db/schema";
+import type { Email, MailTransport } from "~/lib/mailer.server";
+import {
+  drainOutboxInBackground,
+  getEmailCopy,
+  sendDueEmails,
+} from "~/lib/notifications/outbox.server";
 import {
   approveRefundRequest,
   checkRefundRequest,
@@ -356,18 +367,6 @@ describe("approving a Refund Request", () => {
       error: "This refund request was already approved.",
     });
   });
-
-  it("emails the buyer that the refund is on its way", () => {
-    const purchase = buyForSelf(base.user.id);
-    const id = raise(purchase.id, base.user.id);
-
-    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
-
-    if (!result.ok) throw new Error(result.error);
-    expect(result.email.to).toBe("test@example.com");
-    expect(result.email.subject).toBe("Refund approved — Test Course");
-    expect(result.email.body).toContain("$79.00");
-  });
 });
 
 describe("declining a Refund Request", () => {
@@ -393,8 +392,7 @@ describe("declining a Refund Request", () => {
       NOW
     );
 
-    if (!result.ok) throw new Error(result.error);
-    expect(result.email.body).toContain("You finished the course.");
+    expect(result.ok).toBe(true);
     expect(isEnrolled(base.user.id)).toBe(true);
     expect(checkRefundRequest(db, purchase.id, base.user.id, NOW).ok).toBe(true);
   });
@@ -593,5 +591,161 @@ describe("telling Platform Admins about Refund Requests", () => {
     const [left, ...rest] = listUnread(db, platformAdmin.id);
     expect(rest).toEqual([]);
     expect(plainText(left)).toContain("Ben asked for");
+  });
+});
+
+describe("telling the buyer about the decision", () => {
+  function plainText(notification: { text: { text: string }[] }) {
+    return notification.text.map((segment) => segment.text).join("");
+  }
+
+  function recordingTransport() {
+    const sent: Email[] = [];
+    const transport: MailTransport = {
+      async send(email) {
+        sent.push(email);
+        return { messageId: null };
+      },
+    };
+    return { transport, sent };
+  }
+
+  /** The buyer's one email copy, as it is handed to the mail transport. */
+  async function sentEmail(buyerId: number) {
+    const { transport, sent } = recordingTransport();
+    await sendDueEmails(db, NOW, transport);
+    const [notification] = listUnread(db, buyerId);
+    const toBuyer = sent.filter((email) => email.to !== platformAdmin.email);
+    expect(toBuyer).toHaveLength(1);
+    return { email: toBuyer[0], notificationId: notification.id };
+  }
+
+  const FOOTER = [
+    "—",
+    "We always email you about refunds, because they change what you paid for or can access.",
+    "Notification settings: http://localhost:5173/settings#notifications",
+  ];
+
+  it("gives the buyer a Refund Request approved Notification", () => {
+    const id = raise(buyForSelf(base.user.id).id, base.user.id);
+
+    approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+
+    const [notification, ...rest] = listUnread(db, base.user.id);
+    expect(rest).toEqual([]);
+    expect(notification).toMatchObject({
+      kind: NotificationKind.RefundRequestApproved,
+      important: true,
+      actionLabel: "View course",
+      link: "/courses/test-course",
+    });
+    expect(plainText(notification)).toBe(
+      "Your refund request for Test Course was approved"
+    );
+  });
+
+  it("emails the approval, saying where the money goes", async () => {
+    const id = raise(buyForSelf(base.user.id).id, base.user.id);
+    approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+
+    const { email, notificationId } = await sentEmail(base.user.id);
+
+    expect(email.to).toBe("test@example.com");
+    expect(email.subject).toBe(
+      "Your refund request for Test Course was approved"
+    );
+    expect(email.body).toBe(
+      [
+        'Your refund request for "Test Course" was approved.',
+        "We'll send your $79.00 back to the way you paid. It can take a few days to show in your account. You no longer have access to the course.",
+        "",
+        `View course: http://localhost:5173/notifications/${notificationId}/open`,
+        "",
+        ...FOOTER,
+      ].join("\n")
+    );
+  });
+
+  it("tells a Team Admin their Unclaimed Seats can no longer be claimed, and links to the team page", async () => {
+    const priya = addLearner("Priya");
+    const { purchase } = buySeats(priya.id, 2);
+    const id = raise(purchase.id, priya.id);
+    approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+
+    const [notification] = listUnread(db, priya.id);
+    expect(notification.link).toBe("/team");
+    const { email, notificationId } = await sentEmail(priya.id);
+
+    expect(email.subject).toBe(
+      "Your refund request for the Test Course Team Licence was approved"
+    );
+    expect(email.body).toBe(
+      [
+        'Your refund request for the "Test Course" Team Licence was approved.',
+        "We'll send your $158.00 back to the way you paid. It can take a few days to show in your account. The Team Licence has ended, and its 2 Unclaimed Seats can no longer be claimed.",
+        "",
+        `View team: http://localhost:5173/notifications/${notificationId}/open`,
+        "",
+        ...FOOTER,
+      ].join("\n")
+    );
+  });
+
+  it("emails a decline, saying the buyer keeps the course and giving the note", async () => {
+    const id = raise(buyForSelf(base.user.id).id, base.user.id);
+    declineRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      "You finished the course.",
+      NOW
+    );
+
+    const [notification] = listUnread(db, base.user.id);
+    expect(notification).toMatchObject({
+      kind: NotificationKind.RefundRequestDeclined,
+      important: true,
+      link: "/courses/test-course",
+    });
+    const { email, notificationId } = await sentEmail(base.user.id);
+
+    expect(email.subject).toBe(
+      "Your refund request for Test Course was declined"
+    );
+    expect(email.body).toBe(
+      [
+        'Your refund request for "Test Course" was declined. You still have the course.',
+        "Reason: You finished the course.",
+        "",
+        `View course: http://localhost:5173/notifications/${notificationId}/open`,
+        "",
+        ...FOOTER,
+      ].join("\n")
+    );
+  });
+
+  it("emails the decision even to a buyer who would not get informational email", () => {
+    const id = raise(buyForSelf(base.user.id).id, base.user.id);
+
+    declineRefundRequest(db, id, platformAdmin.id, "No.", NOW);
+
+    const [notification] = listUnread(db, base.user.id);
+    expect(getEmailCopy(db, notification.id)).not.toBeNull();
+  });
+
+  it("decides the Refund Request even when sending email fails", async () => {
+    const id = raise(buyForSelf(base.user.id).id, base.user.id);
+    const failing: MailTransport = {
+      async send() {
+        throw new Error("Postmark is down");
+      },
+    };
+
+    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+    await drainOutboxInBackground(db, NOW, failing);
+
+    expect(result.ok).toBe(true);
+    expect(isEnrolled(base.user.id)).toBe(false);
+    expect(countUnread(db, base.user.id)).toBe(1);
   });
 });

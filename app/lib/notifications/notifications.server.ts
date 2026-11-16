@@ -13,6 +13,7 @@ import {
   type NotificationDataByKind,
   type RenderedNotification,
 } from "./catalogue";
+import { queueEmailCopy } from "./outbox.server";
 
 // ─── Notifications ───
 // The one module that owns Notifications: creating them, reading them for
@@ -42,7 +43,9 @@ export type NewNotification<K extends CreatableKind = CreatableKind> = {
 /**
  * Records a Notification for one recipient. Pass the transaction the
  * triggering write is in, so the Notification exists exactly when the
- * happening it describes does.
+ * happening it describes does. Queues its email copy in the same write when
+ * one is due (see ./outbox.server.ts); call `drainOutboxInBackground` once
+ * the transaction has committed.
  */
 export function createNotification<K extends CreatableKind>(
   db: Queryable,
@@ -61,6 +64,13 @@ export function createNotification<K extends CreatableKind>(
     })
     .returning({ id: notifications.id })
     .get();
+  queueEmailCopy(
+    db,
+    row.id,
+    notification.kind,
+    notification.recipientUserId,
+    now
+  );
   return row.id;
 }
 

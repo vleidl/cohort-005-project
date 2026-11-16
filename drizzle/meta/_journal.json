@@ -92,6 +92,13 @@
       "when": 1794868239653,
       "tag": "0012_military_fantastic_four",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1794869574485,
+      "tag": "0013_nosy_stellaris",
+      "breakpoints": true
     }
   ]
 }
