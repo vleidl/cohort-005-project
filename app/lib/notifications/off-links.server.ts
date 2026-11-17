@@ -4,11 +4,11 @@ import { z } from "zod";
 import { users } from "~/db/schema";
 import { offLinkSecret } from "~/lib/secrets.server";
 import {
-  KINDS,
   notificationTopicSchema,
+  TOPICS,
   type NotificationTopic,
 } from "./catalogue";
-import type { Queryable } from "./notifications.server";
+import type { Queryable } from "~/db/types";
 import { isSwitchableTopic, setTopic } from "./preferences.server";
 
 // ─── One-click off-links ───
@@ -50,11 +50,14 @@ const offLinkSchema = z.object({
   sig: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-function topicLabel(topic: NotificationTopic): string {
-  return topic === "nudges" ? "nudges" : KINDS[topic].switchLabel;
-}
-
-export type FollowOffLinkResult = { ok: true; label: string } | { ok: false };
+export type FollowOffLinkResult =
+  | {
+      ok: true;
+      label: string;
+      /** The topic is stopped in the app too, not just by email (Nudges). */
+      bothChannels: boolean;
+    }
+  | { ok: false };
 
 /**
  * Verifies an off-link's parameters and, when its signature holds, switches
@@ -83,5 +86,6 @@ export function followOffLink(
   if (!person) return { ok: false };
 
   setTopic(db, user, topic, false);
-  return { ok: true, label: topicLabel(topic) };
+  const { label, bothChannels } = TOPICS[topic];
+  return { ok: true, label, bothChannels };
 }

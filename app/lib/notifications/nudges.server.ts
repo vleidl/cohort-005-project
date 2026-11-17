@@ -18,11 +18,10 @@ import {
   users,
   videoWatchEvents,
 } from "~/db/schema";
+import type { Db, Queryable } from "~/db/types";
 import {
   createNotification,
-  type Db,
   type NewNotification,
-  type Queryable,
 } from "./notifications.server";
 import { isTopicOn } from "./preferences.server";
 
@@ -32,7 +31,8 @@ import { isTopicOn } from "./preferences.server";
 // is recorded in `nudges_sent`, so running the sweep twice sends nothing twice
 // and a missed run is caught up by the next one. See GLOSSARY.md (Nudge).
 //
-// Watched time is any recorded watch event past the start of a video.
+// Watched time is any recorded watch event past the start of a video; a
+// lesson with Watched time counts as watched, completed or not.
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -91,6 +91,29 @@ function lastWatchedAt(
     )
     .get();
   return row?.at ?? null;
+}
+
+/** The lessons the Student has recorded Watched time on. */
+function watchedLessonIds(
+  db: Queryable,
+  userId: number,
+  lessonIds: number[]
+): Set<number> {
+  if (lessonIds.length === 0) return new Set();
+  return new Set(
+    db
+      .selectDistinct({ lessonId: videoWatchEvents.lessonId })
+      .from(videoWatchEvents)
+      .where(
+        and(
+          eq(videoWatchEvents.userId, userId),
+          inArray(videoWatchEvents.lessonId, lessonIds),
+          gt(videoWatchEvents.positionSeconds, 0)
+        )
+      )
+      .all()
+      .map((row) => row.lessonId)
+  );
 }
 
 function completedLessonIds(
@@ -198,9 +221,13 @@ function dueNudgesFor(db: Queryable, userId: number, now: Date): DueNudge[] {
     const lessonIds = lessonList.map((lesson) => lesson.id);
     const completed = completedLessonIds(db, userId, lessonIds);
     const notCompleted = lessonList.filter((lesson) => !completed.has(lesson.id));
+    const watched = watchedLessonIds(db, userId, lessonIds);
+    const unwatchedWithVideo = lessonList.filter(
+      (lesson) => lesson.hasVideo && !watched.has(lesson.id)
+    );
 
-    // Nothing left the Student can watch.
-    if (!notCompleted.some((lesson) => lesson.hasVideo)) continue;
+    // Every lesson the Student hasn't watched has no video: nothing to ask for.
+    if (unwatchedWithVideo.length === 0) continue;
     if (hasOpenRefundRequest(db, userId, course.courseId)) continue;
 
     const watchedAt = lastWatchedAt(db, userId, lessonIds);
@@ -235,7 +262,9 @@ function dueNudgesFor(db: Queryable, userId: number, now: Date): DueNudge[] {
     }
 
     if (watchedAt > daysBefore(now, STALLED_AFTER_DAYS)) continue;
-    const [next] = notCompleted;
+    // The next lesson they haven't completed; if they have completed every
+    // lesson without Finishing, the first one they haven't watched.
+    const next = notCompleted[0] ?? unwatchedWithVideo[0];
     due.push({
       ...common,
       lullStartedAt: watchedAt,

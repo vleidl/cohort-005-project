@@ -28,10 +28,7 @@ export async function action({ request }: Route.ActionArgs) {
 
   recordWatchEvent(
     db,
-    currentUserId,
-    lessonId,
-    eventType,
-    positionSeconds,
+    { userId: currentUserId, lessonId, eventType, positionSeconds },
     new Date()
   );
 

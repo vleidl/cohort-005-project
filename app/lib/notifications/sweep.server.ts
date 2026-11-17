@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { MailTransport } from "~/lib/mailer.server";
-import { clearOldReadNotifications, type Db } from "./notifications.server";
+import type { Db } from "~/db/types";
+import { clearOldReadNotifications } from "./notifications.server";
 import { sendDueNudges } from "./nudges.server";
 import { sendDueEmails, type SendSummary } from "./outbox.server";
 

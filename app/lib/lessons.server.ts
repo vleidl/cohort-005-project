@@ -9,7 +9,7 @@ import {
   NotificationSubjectType,
 } from "~/db/schema";
 import { createNotification } from "~/lib/notifications/notifications.server";
-import type { Db } from "~/lib/refunds.server";
+import type { Db } from "~/db/types";
 
 // ─── Updating a lesson ───
 // Every function takes the database first, so tests can hand in an in-memory

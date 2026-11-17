@@ -12,18 +12,28 @@ import {
   teams,
   users,
 } from "~/db/schema";
-import { getSeatAvailability, type Db } from "~/lib/refunds.server";
+import type { Db, Tx } from "~/db/types";
+import { getSeatAvailability } from "~/lib/refunds.server";
 import {
   createNotification,
   markReadBySubject,
 } from "~/lib/notifications/notifications.server";
 
 // Every function takes the database first, so tests can hand in an in-memory
-// one. Uses positional parameters (project convention).
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+// one, and `now` last.
 
 // ─── Buying a Team Licence ───
+
+export type TeamLicenceOrder = {
+  /** The Team Admin buying it. */
+  userId: number;
+  courseId: number;
+  /** Integer cents (docs/adr/0005). */
+  amountPaid: number;
+  country: string | null;
+  /** How many Seats it grants. */
+  quantity: number;
+};
 
 export type BoughtTeamLicence = {
   purchase: typeof purchases.$inferSelect;
@@ -38,13 +48,10 @@ export type BoughtTeamLicence = {
  */
 export function buyTeamLicence(
   db: Db,
-  userId: number,
-  courseId: number,
-  amountPaid: number,
-  country: string | null,
-  quantity: number,
+  order: TeamLicenceOrder,
   now: Date
 ): BoughtTeamLicence {
+  const { userId, courseId, amountPaid, country, quantity } = order;
   return db.transaction((tx): BoughtTeamLicence => {
     const purchase = tx
       .insert(purchases)
@@ -102,6 +109,11 @@ function getOrCreateTeamForAdmin(tx: Tx, userId: number) {
 
 // ─── Claiming a Seat ───
 
+export const SEAT_NOT_FOUND =
+  "This seat doesn't exist. Check the link you were given.";
+export const SEAT_ALREADY_CLAIMED = "This seat has already been claimed.";
+export const SEAT_WRONG_COUNTRY =
+  "This seat can only be claimed from the country the Team Licence was bought in.";
 export const SEAT_ON_HOLD =
   "This seat can't be claimed right now. Ask the person who shared it with you.";
 export const SEAT_REFUNDED =
@@ -145,11 +157,11 @@ export function claimSeat(
     (tx): ClaimSeatResult => {
       const seat = tx.select().from(coupons).where(eq(coupons.code, code)).get();
       if (!seat) {
-        return { ok: false, error: "Coupon not found" };
+        return { ok: false, error: SEAT_NOT_FOUND };
       }
 
       if (seat.redeemedByUserId !== null) {
-        return { ok: false, error: "Coupon has already been redeemed" };
+        return { ok: false, error: SEAT_ALREADY_CLAIMED };
       }
 
       const availability = getSeatAvailability(tx, seat);
@@ -180,15 +192,11 @@ export function claimSeat(
         .where(eq(purchases.id, seat.purchaseId))
         .get();
       if (!teamLicence) {
-        return { ok: false, error: "Coupon not found" };
+        return { ok: false, error: SEAT_NOT_FOUND };
       }
 
       if (teamLicence.country && teamLicence.country !== userCountry) {
-        return {
-          ok: false,
-          error:
-            "This coupon can only be redeemed from the same country as the purchaser",
-        };
+        return { ok: false, error: SEAT_WRONG_COUNTRY };
       }
 
       tx.update(coupons)

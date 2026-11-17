@@ -34,11 +34,13 @@ function addStudent(name: string) {
 function buyTeamLicence(seats: number, country: string | null = "DE") {
   const { purchase, seats: bought } = buyTeamLicenceFor(
     db,
-    teamAdmin.id,
-    base.course.id,
-    7900 * seats,
-    country,
-    seats,
+    {
+      userId: teamAdmin.id,
+      courseId: base.course.id,
+      amountPaid: 7900 * seats,
+      country,
+      quantity: seats,
+    },
     NOW
   );
   return { purchase, codes: bought.map((seat) => seat.code) };
@@ -87,7 +89,7 @@ describe("claimSeat", () => {
 
     expect(result).toEqual({
       ok: false,
-      error: "Coupon has already been redeemed",
+      error: "This seat has already been claimed.",
     });
   });
 
@@ -125,13 +127,17 @@ describe("claimSeat", () => {
 
     const result = claimSeat(db, codes[0], base.user.id, "FR", NOW);
 
-    expect(result.ok).toBe(false);
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "This seat can only be claimed from the country the Team Licence was bought in.",
+    });
   });
 
   it("refuses a code that isn't a Seat", () => {
     expect(claimSeat(db, "NOPE", base.user.id, "DE", NOW)).toEqual({
       ok: false,
-      error: "Coupon not found",
+      error: "This seat doesn't exist. Check the link you were given.",
     });
   });
 });

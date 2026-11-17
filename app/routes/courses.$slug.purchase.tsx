@@ -308,11 +308,13 @@ export async function action({ params, request }: Route.ActionArgs) {
   const totalPrice = pppPrice * quantity;
   buyTeamLicence(
     db,
-    currentUserId,
-    course.id,
-    totalPrice,
-    country,
-    quantity,
+    {
+      userId: currentUserId,
+      courseId: course.id,
+      amountPaid: totalPrice,
+      country,
+      quantity,
+    },
     new Date()
   );
   throw redirect(`/team`);

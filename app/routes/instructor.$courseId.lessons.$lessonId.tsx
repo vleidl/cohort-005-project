@@ -30,7 +30,6 @@ import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
 import { parseFormData, parseParams } from "~/lib/validation";
 import { updateLesson } from "~/lib/lessons.server";
-import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 
 const instructorLessonParamsSchema = z.object({
   courseId: z.coerce.number().int(),
@@ -204,7 +203,6 @@ export async function action({ params, request }: Route.ActionArgs) {
       durationMinutes: durationMinutes ?? undefined,
       githubRepoUrl: githubRepoUrl || undefined,
     });
-    void drainOutboxInBackground(db);
     return { success: true };
   }
 

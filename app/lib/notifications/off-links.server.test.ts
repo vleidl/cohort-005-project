@@ -31,6 +31,7 @@ describe("one-click off-links", () => {
     expect(followOffLink(db, url.searchParams, SECRET)).toEqual({
       ok: true,
       label: "replies to my comments",
+      bothChannels: false,
     });
     expect(isTopicOn(db, base.user.id, NotificationKind.CommentReply)).toBe(
       false
@@ -59,8 +60,10 @@ describe("one-click off-links", () => {
     );
   });
 
-  it("works for the Nudges topic", () => {
-    followOffLink(db, linkFor(base.user.id, "nudges").searchParams, SECRET);
+  it("works for the Nudges topic, which stops them in the app too", () => {
+    expect(
+      followOffLink(db, linkFor(base.user.id, "nudges").searchParams, SECRET)
+    ).toEqual({ ok: true, label: "nudges", bothChannels: true });
 
     expect(isTopicOn(db, base.user.id, "nudges")).toBe(false);
   });
