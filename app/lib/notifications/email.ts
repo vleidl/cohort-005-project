@@ -2,7 +2,7 @@ import type { NotificationKind } from "~/db/schema";
 import {
   KINDS,
   renderNotification,
-  type NotificationTopic,
+  TOPICS,
   type TextSegment,
 } from "./catalogue";
 import { offLinkUrl } from "./off-links.server";
@@ -15,7 +15,10 @@ import { offLinkUrl } from "./off-links.server";
 
 /** Cadence's public address, for links in emails. */
 export function siteUrl(): string {
-  return (process.env.CADENCE_URL ?? "http://localhost:5173").replace(/\/$/, "");
+  return (process.env.CADENCE_URL ?? "http://localhost:5173").replace(
+    /\/$/,
+    ""
+  );
 }
 
 /**
@@ -31,13 +34,6 @@ const SETTINGS_PATH = "/settings#notifications";
 
 const ALWAYS_EMAILED_FOOTER =
   "We always email you about refunds, because they change what you paid for or can access.";
-
-/** The off-link's words. The Nudges switch stops Nudges in the app too. */
-function offLinkLabel(topic: NotificationTopic, switchLabel: string): string {
-  return topic === "nudges"
-    ? "Stop sending me these nudges (in the app too)"
-    : `Stop emailing me about ${switchLabel}`;
-}
 
 function plainText(segments: TextSegment[]): string {
   return segments.map((segment) => segment.text).join("");
@@ -70,7 +66,7 @@ export function renderEmailCopy(
 
   const footer = [
     ...(info.alwaysEmailed ? [ALWAYS_EMAILED_FOOTER] : []),
-    ...(offLink ? [`${offLinkLabel(info.topic, info.switchLabel)}: ${offLink}`] : []),
+    ...(offLink ? [`${TOPICS[info.topic].offLinkText}: ${offLink}`] : []),
     `Notification settings: ${site}${SETTINGS_PATH}`,
   ];
 

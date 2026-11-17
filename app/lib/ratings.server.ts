@@ -7,14 +7,11 @@ import {
 } from "~/db/schema";
 import { createNotification } from "~/lib/notifications/notifications.server";
 import { MAX_RATING, MIN_RATING } from "~/lib/ratings";
-import type { Db } from "~/lib/refunds.server";
+import type { Db, Queryable } from "~/db/types";
 
 // ─── Rating a course ───
 // Every function takes the database first, so tests can hand in an in-memory
 // one. Uses positional parameters (project convention).
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-type Queryable = Db | Tx;
 
 export type CourseRating = typeof courseRatings.$inferSelect;
 

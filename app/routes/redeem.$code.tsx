@@ -1,6 +1,4 @@
-import { Link, useFetcher, redirect } from "react-router";
-import { useEffect } from "react";
-import { toast } from "sonner";
+import { isRouteErrorResponse, Link, useFetcher, redirect } from "react-router";
 import { z } from "zod";
 import type { Route } from "./+types/redeem.$code";
 import { getCurrentUserId } from "~/lib/session";
@@ -8,7 +6,6 @@ import { resolveCountry } from "~/lib/country.server";
 import { parseParams, parseFormData } from "~/lib/validation";
 import { getSeatAvailability } from "~/lib/refunds.server";
 import { claimSeat, SEAT_ON_HOLD, SEAT_REFUNDED } from "~/lib/seats.server";
-import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 import { Card, CardContent } from "~/components/ui/card";
 import { Button } from "~/components/ui/button";
 import { Ticket, AlertCircle, CheckCircle2, Globe } from "lucide-react";
@@ -126,10 +123,8 @@ export async function action({ params, request }: Route.ActionArgs) {
   const result = claimSeat(db, code, currentUserId, userCountry ?? "", new Date());
 
   if (!result.ok) {
-    return data({ error: result.error }, { status: 400 });
+    throw data(result.error, { status: 400 });
   }
-
-  void drainOutboxInBackground(db);
 
   const course = getCourseById(result.enrollment.courseId);
   if (!course) {
@@ -139,10 +134,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   throw redirect(`/courses/${course.slug}/welcome`);
 }
 
-export default function Redeem({
-  loaderData,
-  actionData,
-}: Route.ComponentProps) {
+export default function Redeem({ loaderData }: Route.ComponentProps) {
   const {
     course,
     code,
@@ -153,14 +145,6 @@ export default function Redeem({
   } = loaderData;
   const fetcher = useFetcher();
   const isSubmitting = fetcher.state !== "idle";
-
-  useEffect(() => {
-    const error =
-      fetcher.data?.error ?? (actionData as { error?: string })?.error;
-    if (error) {
-      toast.error(error);
-    }
-  }, [fetcher.data, actionData]);
 
   // Determine which state to show
   const canRedeem =
@@ -259,6 +243,32 @@ export default function Redeem({
               View course details
             </Link>
           </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// A claim the page offered can still be refused, for example when someone
+// else claimed the Seat a moment earlier. The action throws, and this shows why.
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const message =
+    isRouteErrorResponse(error) && typeof error.data === "string"
+      ? error.data
+      : "Something went wrong.";
+
+  return (
+    <div className="mx-auto max-w-2xl p-6 lg:p-8">
+      <Card>
+        <CardContent className="p-8 text-center">
+          <AlertCircle className="mx-auto mb-4 size-12 text-muted-foreground" />
+          <h1 className="mb-2 text-xl font-semibold">
+            Couldn&apos;t claim this seat
+          </h1>
+          <p className="mb-6 text-muted-foreground">{message}</p>
+          <Link to="/courses">
+            <Button variant="outline">Browse courses</Button>
+          </Link>
         </CardContent>
       </Card>
     </div>

@@ -21,7 +21,6 @@ import {
   type RefundRequestForReview,
 } from "~/lib/refunds.server";
 import { RULE_BREAK_LABELS } from "~/lib/refund-rules";
-import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 
 const refundFilterSchema = z
   .nativeEnum(RefundStatus)
@@ -128,7 +127,6 @@ export async function action({ request }: Route.ActionArgs) {
   }
 
   // The buyer's email copy goes out without holding up, or failing, the decision.
-  void drainOutboxInBackground(db);
 
   return {
     success: true,

@@ -8,8 +8,7 @@ import {
   lt,
   sql,
 } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import * as schema from "~/db/schema";
+import type { Db, Queryable } from "~/db/types";
 import {
   notifications,
   type NotificationKind,
@@ -33,10 +32,6 @@ import { queueEmailCopy } from "./outbox.server";
 // `now` where time matters, so tests can hand in an in-memory database and a
 // fixed clock. Uses positional parameters (project convention).
 
-export type Db = BetterSQLite3Database<typeof schema>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-export type Queryable = Db | Tx;
-
 export type NotificationSubject = {
   type: NotificationSubjectType;
   id: number;
@@ -53,8 +48,9 @@ export type NewNotification<K extends CreatableKind = CreatableKind> = {
  * Records a Notification for one recipient. Pass the transaction the
  * triggering write is in, so the Notification exists exactly when the
  * happening it describes does. Queues its email copy in the same write when
- * one is due (see ./outbox.server.ts); call `drainOutboxInBackground` once
- * the transaction has committed.
+ * one is due (see ./outbox.server.ts). The root middleware drains the outbox
+ * after every action (./drain-after-action.server.ts); outside a request,
+ * call `drainOutboxInBackground` once the transaction has committed.
  */
 export function createNotification<K extends CreatableKind>(
   db: Queryable,

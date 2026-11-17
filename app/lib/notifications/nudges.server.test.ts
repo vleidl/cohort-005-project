@@ -215,7 +215,10 @@ describe("the Stalled Nudge", () => {
   });
 
   it("is sent once per lull, and again only after watching and another quiet week", async () => {
-    const [lesson] = addLessons(base.course.id, [{ title: "One", video: true }]);
+    const [lesson] = addLessons(base.course.id, [
+      { title: "One", video: true },
+      { title: "Two", video: true },
+    ]);
     enrol(base.user.id, base.course.id);
     watch(base.user.id, lesson, daysAfterEnrolling(1));
 
@@ -263,7 +266,7 @@ describe("courses that are never nudged about", () => {
     }
   );
 
-  it("skips a course with no video in any lesson the Student hasn't completed", async () => {
+  it("skips a course with no video in any lesson the Student hasn't watched", async () => {
     const [first] = addLessons(base.course.id, [
       { title: "One", video: true },
       { title: "Two", video: false },
@@ -275,6 +278,34 @@ describe("courses that are never nudged about", () => {
     await runSweep(db, daysAfterEnrolling(10), transport);
 
     expect(nudgesOf(base.user.id)).toHaveLength(0);
+  });
+
+  it("counts a lesson with Watched time as watched, even if it isn't completed", async () => {
+    const [first] = addLessons(base.course.id, [
+      { title: "One", video: true },
+      { title: "Two", video: false },
+    ]);
+    enrol(base.user.id, base.course.id);
+    watch(base.user.id, first, daysAfterEnrolling(1));
+
+    await runSweep(db, daysAfterEnrolling(10), transport);
+
+    expect(nudgesOf(base.user.id)).toHaveLength(0);
+  });
+
+  it("still nudges about a lesson with a video the Student completed without watching", async () => {
+    const [first] = addLessons(base.course.id, [
+      { title: "One", video: true },
+      { title: "Two", video: false },
+    ]);
+    enrol(base.user.id, base.course.id);
+    complete(base.user.id, first);
+
+    await runSweep(db, daysAfterEnrolling(3), transport);
+
+    expect(nudgesOf(base.user.id).map((n) => n.kind)).toEqual([
+      NotificationKind.NudgeNotStarted,
+    ]);
   });
 
   it("skips a course with no videos at all", async () => {
@@ -310,9 +341,15 @@ describe("courses that are never nudged about", () => {
 
 describe("the Nudge cap", () => {
   it("sends at most one Nudge per Student in any 7 days, the most recently watched course first", async () => {
-    const [lessonA] = addLessons(base.course.id, [{ title: "A", video: true }]);
+    const [lessonA] = addLessons(base.course.id, [
+      { title: "A", video: true },
+      { title: "A2", video: true },
+    ]);
     const other = addCourse("Other Course", "other-course");
-    const [lessonB] = addLessons(other.id, [{ title: "B", video: true }]);
+    const [lessonB] = addLessons(other.id, [
+      { title: "B", video: true },
+      { title: "B2", video: true },
+    ]);
     enrol(base.user.id, base.course.id);
     enrol(base.user.id, other.id);
     watch(base.user.id, lessonA, daysAfterEnrolling(1));
@@ -339,7 +376,10 @@ describe("the Nudge cap", () => {
   });
 
   it("prefers a course the Student has watched over one they haven't started", async () => {
-    const [lessonA] = addLessons(base.course.id, [{ title: "A", video: true }]);
+    const [lessonA] = addLessons(base.course.id, [
+      { title: "A", video: true },
+      { title: "A2", video: true },
+    ]);
     const other = addCourse("Other Course", "other-course");
     addLessons(other.id, [{ title: "B", video: true }]);
     enrol(base.user.id, base.course.id);
@@ -411,10 +451,12 @@ describe("watching after a Nudge", () => {
 
     recordWatchEvent(
       db,
-      base.user.id,
-      lesson,
-      "progress",
-      5,
+      {
+        userId: base.user.id,
+        lessonId: lesson,
+        eventType: "progress",
+        positionSeconds: 5,
+      },
       daysAfterEnrolling(4)
     );
 

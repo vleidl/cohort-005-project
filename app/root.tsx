@@ -10,6 +10,14 @@ import {
 
 import type { Route } from "./+types/root";
 import "./app.css";
+import { db } from "~/db";
+import { drainAfterActions } from "~/lib/notifications/drain-after-action.server";
+import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
+
+// Sends the email copies an action queued, once it has finished.
+export const middleware: Route.MiddlewareFunction[] = [
+  drainAfterActions(() => void drainOutboxInBackground(db)),
+];
 
 const darkModeScript = `
 (function() {

@@ -21,7 +21,7 @@ function switchOff(url: URL) {
       status: 400,
     });
   }
-  return { label: result.label };
+  return { label: result.label, bothChannels: result.bothChannels };
 }
 
 export async function loader({ url }: Route.LoaderArgs) {
@@ -37,10 +37,13 @@ export default function EmailOff({ loaderData }: Route.ComponentProps) {
     <div className="flex min-h-screen items-center justify-center bg-background p-6">
       <div className="max-w-md text-center">
         <MailX className="mx-auto mb-4 size-12 text-muted-foreground" />
-        <h1 className="mb-2 text-2xl font-bold">Email switched off</h1>
+        <h1 className="mb-2 text-2xl font-bold">
+          {loaderData.bothChannels ? "Switched off" : "Email switched off"}
+        </h1>
         <p className="mb-6 text-muted-foreground">
-          We'll stop emailing you about {loaderData.label}. Your Notifications
-          still appear in Cadence.
+          {loaderData.bothChannels
+            ? `We'll stop sending you ${loaderData.label}, by email and in Cadence.`
+            : `We'll stop emailing you about ${loaderData.label}. Your Notifications still appear in Cadence.`}
         </p>
         <Link to="/settings#notifications">
           <Button variant="outline">Notification settings</Button>

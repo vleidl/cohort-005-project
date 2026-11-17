@@ -682,7 +682,7 @@ describe("telling the buyer about the decision", () => {
     expect(email.body).toBe(
       [
         'Your refund request for the "Test Course" Team Licence was approved.',
-        "We'll send your $158.00 back to the way you paid. It can take a few days to show in your account. The Team Licence has ended, and its 2 Unclaimed Seats can no longer be claimed.",
+        "We'll send your $158.00 back to the way you paid. It can take a few days to show in your account. You no longer have access to the course, and its 2 Unclaimed Seats can no longer be claimed.",
         "",
         `View team: http://localhost:5173/notifications/${notificationId}/open`,
         "",

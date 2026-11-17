@@ -8,7 +8,6 @@ import { eq } from "drizzle-orm";
 import { parseFormData, parseParams } from "~/lib/validation";
 import { raiseRefundRequest } from "~/lib/refunds.server";
 import { sendEmail } from "~/lib/mailer.server";
-import { drainOutboxInBackground } from "~/lib/notifications/outbox.server";
 
 const refundParamsSchema = z.object({
   slug: z.string().min(1),
@@ -74,7 +73,6 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   // Platform Admins' email copies go out without holding up the buyer.
-  void drainOutboxInBackground(db);
 
   // The buyer's receipt is a plain transactional email, not a Notification.
   await sendEmail(result.email);

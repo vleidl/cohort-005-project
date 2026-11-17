@@ -15,6 +15,7 @@ import {
   NotificationKind,
   NotificationSubjectType,
   TeamMemberRole,
+  EmailOutboxStatus,
 } from "../app/db/schema";
 import { sendDueNudges } from "../app/lib/notifications/nudges.server";
 
@@ -2884,6 +2885,17 @@ This course is still in draft while the cluster examples are rewritten against t
 
   const nudged = sendDueNudges(db, new Date());
   console.log(`Sent ${nudged} Nudges.`);
+
+  // ─── Email outbox ───
+  // Seeded Notifications are history, not news: nobody should be emailed
+  // about them. Creating them queued email copies, so clear every one still
+  // pending, or the first real drain would email the seed users.
+
+  const unsent = db
+    .delete(schema.emailOutbox)
+    .where(eq(schema.emailOutbox.status, EmailOutboxStatus.Pending))
+    .run().changes;
+  console.log(`Cleared ${unsent} pending email copies.`);
 
   // ─── Summary ───
 

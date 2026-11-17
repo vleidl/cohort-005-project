@@ -14,7 +14,7 @@ import {
   type MailTransport,
 } from "~/lib/mailer.server";
 import { renderEmailCopy } from "./email";
-import type { Db, Queryable } from "./notifications.server";
+import type { Db, Queryable } from "~/db/types";
 import { isEmailWanted } from "./preferences.server";
 
 // ─── Email outbox ───
@@ -302,8 +302,9 @@ export async function sendDueEmails(
 }
 
 /**
- * Drains the outbox without making the caller wait or fail. Call it, without
- * awaiting, right after an action that created Notifications has committed.
+ * Drains the outbox without making the caller wait or fail. The root
+ * middleware calls it, without awaiting, after every action
+ * (./drain-after-action.server.ts).
  * Errors are logged, never raised; the sweep picks up whatever is left.
  */
 export async function drainOutboxInBackground(

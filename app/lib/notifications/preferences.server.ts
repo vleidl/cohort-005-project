@@ -7,8 +7,8 @@ import {
   UserRole,
   users,
 } from "~/db/schema";
-import { KINDS, type NotificationTopic } from "./catalogue";
-import type { Queryable } from "./notifications.server";
+import { KINDS, TOPICS, type NotificationTopic } from "./catalogue";
+import type { Queryable } from "~/db/types";
 
 // ─── Notification preferences ───
 // A person's email switches, one per preference topic: an email-switchable
@@ -17,49 +17,40 @@ import type { Queryable } from "./notifications.server";
 // default. Changes apply from then on: the outbox checks them when it queues
 // and again when it sends.
 
-const K = NotificationKind;
-
 /** Kinds every person can receive by role. Team Admins add TEAM_ADMIN_KINDS. */
 const KINDS_BY_ROLE: Record<UserRole, NotificationKind[]> = {
   [UserRole.Student]: [
-    K.CommentReply,
-    K.FirstLessonVideo,
-    K.CourseArchived,
-    K.RefundRequestApproved,
-    K.RefundRequestDeclined,
-    K.NudgeNotStarted,
-    K.NudgeStalled,
+    NotificationKind.CommentReply,
+    NotificationKind.FirstLessonVideo,
+    NotificationKind.CourseArchived,
+    NotificationKind.RefundRequestApproved,
+    NotificationKind.RefundRequestDeclined,
+    NotificationKind.NudgeNotStarted,
+    NotificationKind.NudgeStalled,
   ],
   [UserRole.Instructor]: [
-    K.CommentReply,
-    K.NewQuestion,
-    K.FirstCourseRating,
-    K.CourseArchivedByPlatformAdmin,
+    NotificationKind.CommentReply,
+    NotificationKind.NewQuestion,
+    NotificationKind.FirstCourseRating,
+    NotificationKind.CourseArchivedByPlatformAdmin,
   ],
-  [UserRole.Admin]: [K.CommentReply, K.NewOpenRefundRequest],
+  [UserRole.Admin]: [
+    NotificationKind.CommentReply,
+    NotificationKind.NewOpenRefundRequest,
+  ],
 };
 
 /** A Team Admin bought the Team Licence, so also hears its refund decisions. */
 const TEAM_ADMIN_KINDS: NotificationKind[] = [
-  K.RefundRequestApproved,
-  K.RefundRequestDeclined,
-  K.SeatClaimed,
-  K.LastUnclaimedSeatClaimed,
+  NotificationKind.RefundRequestApproved,
+  NotificationKind.RefundRequestDeclined,
+  NotificationKind.SeatClaimed,
+  NotificationKind.LastUnclaimedSeatClaimed,
 ];
-
-/** Every topic a switch exists for, with whether it is on by default. */
-function topicInfo(topic: NotificationTopic) {
-  if (topic === "nudges") return { onByDefault: true, alwaysOn: false };
-  const info = KINDS[topic];
-  return {
-    onByDefault: info.emailByDefault || info.alwaysEmailed,
-    alwaysOn: info.alwaysEmailed,
-  };
-}
 
 /** Whether a topic can be switched off at all (always-emailed kinds can't). */
 export function isSwitchableTopic(topic: NotificationTopic): boolean {
-  return !topicInfo(topic).alwaysOn;
+  return !TOPICS[topic].alwaysOn;
 }
 
 /** Whether a person's switch for a topic is on: their override, or its default. */
@@ -68,7 +59,7 @@ export function isTopicOn(
   userId: number,
   topic: NotificationTopic
 ): boolean {
-  const { onByDefault, alwaysOn } = topicInfo(topic);
+  const { onByDefault, alwaysOn } = TOPICS[topic];
   if (alwaysOn) return true;
   const row = db
     .select({ enabled: notificationPreferences.enabled })
@@ -105,7 +96,7 @@ export function setTopic(
   topic: NotificationTopic,
   on: boolean
 ): void {
-  const { onByDefault, alwaysOn } = topicInfo(topic);
+  const { onByDefault, alwaysOn } = TOPICS[topic];
   if (alwaysOn) {
     throw new Error(`The "${topic}" email can't be switched off.`);
   }
@@ -181,14 +172,15 @@ export function listEmailSwitches(
 ): EmailSwitch[] {
   const switches = new Map<NotificationTopic, EmailSwitch>();
   for (const kind of receivableKinds(db, userId)) {
-    const info = KINDS[kind];
-    if (switches.has(info.topic)) continue;
-    switches.set(info.topic, {
-      topic: info.topic,
-      label: info.switchLabel,
-      on: isTopicOn(db, userId, info.topic),
-      locked: info.alwaysEmailed,
-      bothChannels: info.topic === "nudges",
+    const { topic } = KINDS[kind];
+    if (switches.has(topic)) continue;
+    const { label, alwaysOn, bothChannels } = TOPICS[topic];
+    switches.set(topic, {
+      topic,
+      label,
+      on: isTopicOn(db, userId, topic),
+      locked: alwaysOn,
+      bothChannels,
     });
   }
   return [...switches.values()];

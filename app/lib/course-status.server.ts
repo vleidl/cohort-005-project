@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import * as schema from "~/db/schema";
+import type { Db } from "~/db/types";
 import {
   courses,
   enrollments,
@@ -24,8 +23,6 @@ import { createNotification } from "~/lib/notifications/notifications.server";
 // sent for un-archiving or any other change.
 //
 // Takes the database first, so tests can hand in an in-memory one.
-
-type Db = BetterSQLite3Database<typeof schema>;
 
 export type CourseStatusChange = {
   courseId: number;

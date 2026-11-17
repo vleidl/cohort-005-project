@@ -1,11 +1,17 @@
 import { videoWatchEvents } from "~/db/schema";
-import type { Db } from "~/lib/notifications/notifications.server";
+import type { Db } from "~/db/types";
 import { markNudgesReadOnWatching } from "~/lib/notifications/nudges.server";
 
 // ─── Video watching ───
 // Recording what a Student watches. Every function takes the database first,
-// so tests can hand in an in-memory one. Uses positional parameters (project
-// convention).
+// so tests can hand in an in-memory one, and `now` last.
+
+export type WatchEvent = {
+  userId: number;
+  lessonId: number;
+  eventType: string;
+  positionSeconds: number;
+};
 
 /**
  * Records one event from a lesson's video player. An event past the start of
@@ -14,12 +20,10 @@ import { markNudgesReadOnWatching } from "~/lib/notifications/nudges.server";
  */
 export function recordWatchEvent(
   db: Db,
-  userId: number,
-  lessonId: number,
-  eventType: string,
-  positionSeconds: number,
+  event: WatchEvent,
   now: Date
 ): void {
+  const { userId, lessonId, eventType, positionSeconds } = event;
   db.transaction((tx) => {
     tx.insert(videoWatchEvents)
       .values({
