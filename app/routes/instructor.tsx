@@ -24,6 +24,10 @@ import { db } from "~/db";
 import { courses, modules, lessons, enrollments } from "~/db/schema";
 import { eq, or, sql } from "drizzle-orm";
 
+function getAllCourses() {
+  return db.select().from(courses).all();
+}
+
 function getCoursesByInstructor(instructorId: number) {
   return db
     .select()
@@ -68,11 +72,13 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { userId } = courseAccess.requireInstructorOrAdmin(
-    await getViewer(request)
-  );
+  const { userId, isPlatformAdmin } =
+    courseAccess.requireInstructorOrPlatformAdmin(await getViewer(request));
 
-  const instructorCourses = getCoursesByInstructor(userId);
+  // A Platform Admin is staff of every course; an Instructor of their own.
+  const instructorCourses = isPlatformAdmin
+    ? getAllCourses()
+    : getCoursesByInstructor(userId);
 
   const coursesWithStats = instructorCourses.map((course) => {
     const lessonCount = getLessonCountForCourse(course.id);
@@ -92,7 +98,8 @@ export async function loader({ request }: Route.LoaderArgs) {
     };
   });
 
-  return { courses: coursesWithStats };
+  // Creating a course stays Instructor-only (requireInstructor).
+  return { courses: coursesWithStats, canCreateCourse: !isPlatformAdmin };
 }
 
 function statusBadge(status: string) {
@@ -157,7 +164,7 @@ export function HydrateFallback() {
 export default function InstructorDashboard({
   loaderData,
 }: Route.ComponentProps) {
-  const { courses } = loaderData;
+  const { courses, canCreateCourse } = loaderData;
 
   return (
     <div className="mx-auto max-w-7xl p-6 lg:p-8">
@@ -177,27 +184,33 @@ export default function InstructorDashboard({
             Manage your courses and track enrollments
           </p>
         </div>
-        <Link to="/instructor/new">
-          <Button>
-            <Plus className="mr-2 size-4" />
-            New Course
-          </Button>
-        </Link>
+        {canCreateCourse && (
+          <Link to="/instructor/new">
+            <Button>
+              <Plus className="mr-2 size-4" />
+              New Course
+            </Button>
+          </Link>
+        )}
       </div>
 
       {courses.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <GraduationCap className="mb-4 size-12 text-muted-foreground/50" />
           <h2 className="text-lg font-medium">No courses yet</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Create your first course to get started.
-          </p>
-          <Link to="/instructor/new" className="mt-4">
-            <Button>
-              <Plus className="mr-2 size-4" />
-              Create Course
-            </Button>
-          </Link>
+          {canCreateCourse && (
+            <>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Create your first course to get started.
+              </p>
+              <Link to="/instructor/new" className="mt-4">
+                <Button>
+                  <Plus className="mr-2 size-4" />
+                  Create Course
+                </Button>
+              </Link>
+            </>
+          )}
         </div>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">

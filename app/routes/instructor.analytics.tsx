@@ -65,8 +65,13 @@ export function meta() {
 }
 
 export async function loader({ request, url }: Route.LoaderArgs) {
-  const staff = courseAccess.requireInstructorOrAdmin(await getViewer(request));
-  return instructorAnalytics.get(staff, url.searchParams, new Date());
+  const { userId, isPlatformAdmin } =
+    courseAccess.requireInstructorOrPlatformAdmin(await getViewer(request));
+  return instructorAnalytics.get(
+    { userId, isAdmin: isPlatformAdmin },
+    url.searchParams,
+    new Date()
+  );
 }
 
 function MoneyCard({

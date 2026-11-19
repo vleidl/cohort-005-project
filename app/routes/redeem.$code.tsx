@@ -7,7 +7,8 @@ import { getCurrentUserId } from "~/lib/session";
 import { resolveCountry } from "~/lib/country.server";
 import { parseParams, parseFormData } from "~/lib/validation";
 import { getSeatAvailability } from "~/lib/refunds.server";
-import { isEnrolled } from "~/lib/enrollments.server";
+import { getViewer } from "~/modules/viewer/index.server";
+import { courseAccess } from "~/modules/course-access/index.server";
 import { defaultNotifications } from "~/lib/notifications.server";
 import {
   claimSeat,
@@ -54,8 +55,8 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     throw data("Coupon not found.", { status: 404 });
   }
 
-  const currentUserId = await getCurrentUserId(request);
-  if (!currentUserId) {
+  const viewer = await getViewer(request);
+  if (viewer.userId === null) {
     throw redirect(
       `/login?redirectTo=${encodeURIComponent(`/redeem/${code}`)}`
     );
@@ -67,7 +68,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   }
 
   const alreadyRedeemed = coupon.redeemedByUserId !== null;
-  const alreadyEnrolled = isEnrolled(db, currentUserId, coupon.courseId);
+  const alreadyEnrolled = courseAccess.isEnrolled(viewer, coupon.courseId);
   const availability = getSeatAvailability(db, coupon);
   const unavailableReason =
     availability === "on_hold"
@@ -79,7 +80,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   // Check country mismatch upfront so we can show a clear message
   let countryMismatch = false;
   if (!alreadyRedeemed && !alreadyEnrolled) {
-    const userCountry = await resolveCountry(request);
+    const userCountry = viewer.country;
     const purchase = db
       .select()
       .from(purchases)
@@ -162,7 +163,10 @@ export default function Redeem({
 
   // Determine which state to show
   const canRedeem =
-    !alreadyRedeemed && !alreadyEnrolled && !countryMismatch && !unavailableReason;
+    !alreadyRedeemed &&
+    !alreadyEnrolled &&
+    !countryMismatch &&
+    !unavailableReason;
 
   return (
     <div className="mx-auto max-w-2xl p-6 lg:p-8">
