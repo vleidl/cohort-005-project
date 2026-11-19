@@ -2,8 +2,11 @@ import { useState, useEffect, useCallback } from "react";
 import { Link, useFetcher, useNavigate } from "react-router";
 import { toast } from "sonner";
 import type { Route } from "./+types/courses.$slug.lessons.$lessonId";
-import { getCurrentUserId } from "~/lib/session";
-import { getAccess, requireContentAccess } from "~/lib/access.server";
+import { getViewer } from "~/modules/viewer/index.server";
+import {
+  courseAccess,
+  type CourseAccessDecision,
+} from "~/modules/course-access/index.server";
 import { renderComment } from "~/lib/comment-markdown.server";
 import { markdown, type Markdown } from "~/lib/text";
 import {
@@ -56,6 +59,7 @@ import {
   NotebookPen,
   MapPin,
   PlayCircle,
+  Lock,
   ShieldAlert,
   XCircle,
   Trophy,
@@ -66,7 +70,7 @@ import { renderMarkdown } from "~/lib/markdown.server";
 import { YouTubePlayer } from "~/components/youtube-player";
 import { data, isRouteErrorResponse } from "react-router";
 import { z } from "zod";
-import { COUNTRIES } from "~/lib/ppp";
+import { countryName } from "~/lib/ppp";
 import { parseFormData, parseParams } from "~/lib/validation";
 
 const lessonParamsSchema = z.object({
@@ -636,105 +640,161 @@ function flattenCourseLessons(course: {
   return flat;
 }
 
-export async function loader({ params, request }: Route.LoaderArgs) {
-  const slug = params.slug;
-  const lessonId = Number(params.lessonId);
+/**
+ * What the page may show, from the Course Access decision. One state, so the
+ * page renders it instead of re-deriving it from loose flags. Only `allowed`
+ * carries the lesson's content.
+ */
+type LessonAccess =
+  | {
+      kind: "allowed";
+      staff: boolean;
+      content: Awaited<ReturnType<typeof getLessonContent>>;
+    }
+  | { kind: "signed-out" | "not-enrolled" }
+  | { kind: "ppp-blocked"; purchaseCountry: string; currentCountry: string };
 
-  if (isNaN(lessonId)) {
-    throw data("Invalid lesson ID", { status: 400 });
+async function lessonAccessFrom(
+  decision: Exclude<CourseAccessDecision, { kind: "no-such-course" }>,
+  lesson: typeof lessons.$inferSelect
+): Promise<LessonAccess> {
+  switch (decision.kind) {
+    case "allowed":
+      return {
+        kind: decision.kind,
+        staff: decision.staff,
+        content: await getLessonContent(
+          decision.userId,
+          lesson,
+          decision.course.id
+        ),
+      };
+    case "ppp-blocked":
+      return {
+        kind: "ppp-blocked",
+        purchaseCountry: decision.purchaseCountry,
+        currentCountry: decision.currentCountry,
+      };
+    case "signed-out":
+    case "not-enrolled":
+      return { kind: decision.kind };
+  }
+}
+
+type LessonQuiz = {
+  id: number;
+  title: string;
+  passingScore: number;
+  questions: Array<{
+    id: number;
+    questionText: string;
+    questionType: string;
+    position: number;
+    options: Array<{ id: number; optionText: string }>;
+  }>;
+};
+
+function getLessonQuiz(lessonId: number): LessonQuiz | null {
+  const quizRecord = getQuizByLessonId(lessonId);
+  const quizData = quizRecord ? getQuizWithQuestions(quizRecord.id) : null;
+  if (!quizData) return null;
+
+  // Strip isCorrect from options so answers aren't leaked to the client
+  return {
+    id: quizData.id,
+    title: quizData.title,
+    passingScore: quizData.passingScore,
+    questions: quizData.questions.map((q) => ({
+      id: q.id,
+      questionText: q.questionText,
+      questionType: q.questionType,
+      position: q.position,
+      options: q.options.map((o) => ({ id: o.id, optionText: o.optionText })),
+    })),
+  };
+}
+
+/**
+ * Everything on the page that is the course's content. Built only for a
+ * Viewer whose Course Access allows reading it, so nobody else receives it.
+ */
+async function getLessonContent(
+  userId: number,
+  lesson: typeof lessons.$inferSelect,
+  courseId: number
+) {
+  // Viewing a lesson is progress; record it only for readers of the content.
+  markLessonInProgress(userId, lesson.id);
+  const lessonStatus = getLessonProgress(userId, lesson.id)?.status ?? null;
+
+  const lessonProgressMap: Record<number, string> = {};
+  for (const record of getLessonProgressForCourse(userId, courseId)) {
+    lessonProgressMap[record.lessonId] = record.status;
   }
 
-  const course = getCourseBySlug(slug);
-  if (!course) {
-    throw data("Course not found", { status: 404 });
-  }
-
-  const courseWithDetails = getCourseWithDetails(course.id);
-  if (!courseWithDetails) {
-    throw data("Course not found", { status: 404 });
-  }
-
-  const lesson = getLessonById(lessonId);
-  if (!lesson) {
-    throw data("Lesson not found", { status: 404 });
-  }
-
-  const mod = getModuleById(lesson.moduleId);
-  if (!mod) {
-    throw data("Module not found", { status: 404 });
-  }
-
-  // Verify lesson belongs to this course
-  if (mod.courseId !== course.id) {
-    throw data("Lesson not found in this course", { status: 404 });
-  }
-
-  const access = await getAccess(request, course.id);
-  const currentUserId = access.userId;
-  const enrolled = access.enrolled;
-  let lessonStatus: string | null = null;
   let lastWatchPosition = 0;
   let watchProgress = 0;
-  let lessonProgressMap: Record<number, string> = {};
-
-  if (currentUserId) {
-    if (enrolled) {
-      // Mark lesson as in-progress when viewed
-      markLessonInProgress(currentUserId, lessonId);
-      const progress = getLessonProgress(currentUserId, lessonId);
-      lessonStatus = progress?.status ?? null;
-
-      // Get progress for all lessons in course (for curriculum sidebar)
-      const progressRecords = getLessonProgressForCourse(
-        currentUserId,
-        course.id
+  if (lesson.videoUrl) {
+    lastWatchPosition = getLastWatchPosition(userId, lesson.id);
+    const videoDurationSeconds = (lesson.durationMinutes ?? 0) * 60;
+    if (videoDurationSeconds > 0) {
+      watchProgress = calculateWatchProgress(
+        userId,
+        lesson.id,
+        videoDurationSeconds
       );
-      for (const record of progressRecords) {
-        lessonProgressMap[record.lessonId] = record.status;
-      }
-
-      // Get video watch state for resume and progress display
-      if (lesson.videoUrl) {
-        lastWatchPosition = getLastWatchPosition(currentUserId, lessonId);
-        const videoDurationSeconds = (lesson.durationMinutes ?? 0) * 60;
-        if (videoDurationSeconds > 0) {
-          watchProgress = calculateWatchProgress(
-            currentUserId,
-            lessonId,
-            videoDurationSeconds
-          );
-        }
-      }
     }
   }
 
-  // PPP Access Guard — resolved by getAccess, which treats a blocked user as
-  // having no access to the course's content at all.
-  const { pppBlocked, pppBlockedCountry, pppPurchaseCountry, canViewContent } =
-    access;
+  const quiz = getLessonQuiz(lesson.id);
+  const best = quiz ? getBestAttempt(userId, quiz.id) : undefined;
+  const note = getNote(db, userId, lesson.id);
 
-  // Comments are confidential to the course: only people who can read the
-  // lesson can read the discussion on it.
-  const instructor = getUserById(course.instructorId);
-  const comments = canViewContent
-    ? await renderThread(getLessonThread(lessonId))
-    : [];
+  return {
+    contentHtml: lesson.content ? await renderMarkdown(lesson.content) : null,
+    videoUrl: lesson.videoUrl,
+    githubRepoUrl: lesson.githubRepoUrl,
+    quiz,
+    bestAttempt: best ? { score: best.score, passed: best.passed } : null,
+    lessonStatus,
+    lessonProgressMap,
+    lastWatchPosition,
+    watchProgress,
+    // Comments are confidential to the course, like the lesson itself.
+    comments: await renderThread(getLessonThread(lesson.id)),
+    bookmarked: isBookmarked(db, userId, lesson.id),
+    note: note ? { body: note.body, updatedAt: note.updatedAt } : null,
+  };
+}
 
-  // The Student's own Bookmark and Note on this lesson, behind the same
-  // content-access bar as the discussion. A signed-out visitor gets neither.
-  const bookmarked =
-    canViewContent && currentUserId
-      ? isBookmarked(db, currentUserId, lessonId)
-      : false;
-  const note =
-    canViewContent && currentUserId
-      ? getNote(db, currentUserId, lessonId)
-      : undefined;
+export async function loader({ params, request }: Route.LoaderArgs) {
+  const { slug, lessonId } = parseParams(params, lessonParamsSchema);
 
-  // Render lesson content from Markdown to HTML server-side
-  const contentHtml = lesson.content
-    ? await renderMarkdown(lesson.content)
-    : null;
+  const courseBySlug = getCourseBySlug(slug);
+  if (!courseBySlug) {
+    throw data("Course not found.", { status: 404 });
+  }
+
+  const decision = courseAccess.decide(
+    await getViewer(request),
+    courseBySlug.id
+  );
+  if (decision.kind === "no-such-course") {
+    throw data("Course not found.", { status: 404 });
+  }
+
+  const courseWithDetails = getCourseWithDetails(decision.course.id);
+  if (!courseWithDetails) {
+    throw data("Course not found.", { status: 404 });
+  }
+
+  const lesson = getLessonById(lessonId);
+  const mod = lesson ? getModuleById(lesson.moduleId) : undefined;
+  if (!lesson || !mod || mod.courseId !== decision.course.id) {
+    throw data("Lesson not found in this course", { status: 404 });
+  }
+
+  const access = await lessonAccessFrom(decision, lesson);
 
   // Build prev/next navigation
   const allLessons = flattenCourseLessons(courseWithDetails);
@@ -743,50 +803,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const nextLesson =
     currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null;
 
-  // Check for quiz attached to this lesson
-  const quizRecord = getQuizByLessonId(lessonId);
-  let quiz: {
-    id: number;
-    title: string;
-    passingScore: number;
-    questions: Array<{
-      id: number;
-      questionText: string;
-      questionType: string;
-      position: number;
-      options: Array<{ id: number; optionText: string }>;
-    }>;
-  } | null = null;
-  let bestAttempt: { score: number; passed: boolean } | null = null;
-
-  if (quizRecord) {
-    const quizData = getQuizWithQuestions(quizRecord.id);
-    if (quizData) {
-      // Strip isCorrect from options so answers aren't leaked to the client
-      quiz = {
-        id: quizData.id,
-        title: quizData.title,
-        passingScore: quizData.passingScore,
-        questions: quizData.questions.map((q) => ({
-          id: q.id,
-          questionText: q.questionText,
-          questionType: q.questionType,
-          position: q.position,
-          options: q.options.map((o) => ({
-            id: o.id,
-            optionText: o.optionText,
-          })),
-        })),
-      };
-    }
-
-    if (currentUserId) {
-      const best = getBestAttempt(currentUserId, quizRecord.id);
-      if (best) {
-        bestAttempt = { score: best.score, passed: best.passed };
-      }
-    }
-  }
+  const instructor = getUserById(decision.course.instructorId);
 
   return {
     course: {
@@ -806,27 +823,17 @@ export async function loader({ params, request }: Route.LoaderArgs) {
       id: mod.id,
       title: mod.title,
     },
-    lesson,
-    contentHtml,
-    lessonStatus,
-    enrolled,
-    currentUserId,
+    // Title and length only: the paywall preview shows these to everyone.
+    lesson: {
+      id: lesson.id,
+      title: lesson.title,
+      durationMinutes: lesson.durationMinutes,
+    },
+    access,
+    currentUserId: decision.kind === "signed-out" ? null : decision.userId,
     prevLesson,
     nextLesson,
-    quiz,
-    bestAttempt,
-    lastWatchPosition,
-    watchProgress,
-    lessonProgressMap,
-    pppBlocked,
-    pppBlockedCountry,
-    pppPurchaseCountry,
-    comments,
-    canViewContent,
-    canModerate: access.isStaff,
     instructorName: instructor?.name ?? "your instructor",
-    bookmarked,
-    note: note ? { body: note.body, updatedAt: note.updatedAt } : null,
   };
 }
 
@@ -835,26 +842,26 @@ export async function action({ params, request }: Route.ActionArgs) {
 
   const course = getCourseBySlug(slug);
   if (!course) {
-    throw data("Course not found", { status: 404 });
+    throw data("Course not found.", { status: 404 });
   }
 
-  const currentUserId = await getCurrentUserId(request);
-  if (!currentUserId) {
-    throw data("You must be logged in", { status: 401 });
-  }
+  // Every intent below acts on the lesson's content, so every one needs
+  // Course Access to it. Loader guards don't protect actions.
+  const grant = courseAccess.requireContent(
+    await getViewer(request),
+    course.id
+  );
+  const currentUserId = grant.userId;
+  requireLessonInCourse(lessonId, grant.course.id);
 
   const formData = await request.formData();
   const intent = formData.get("intent");
 
-  // Comment intents re-check access here rather than relying on the loader —
-  // loader guards don't protect actions.
   if (
     intent === "create-comment" ||
     intent === "edit-comment" ||
     intent === "delete-comment"
   ) {
-    const access = await requireContentAccess(request, course.id);
-
     try {
       if (intent === "create-comment") {
         const parsed = parseFormData(formData, createCommentSchema);
@@ -908,7 +915,7 @@ export async function action({ params, request }: Route.ActionArgs) {
         db,
         parsed.data.commentId,
         currentUserId,
-        access.isStaff,
+        grant.staff,
         new Date(),
         await defaultNotifications()
       );
@@ -924,12 +931,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     }
   }
 
-  // Bookmark and Note intents re-check access here, like the comment intents
-  // above — loader guards don't protect actions.
   if (intent === "toggle-bookmark" || intent === "save-note") {
-    await requireContentAccess(request, course.id);
-    requireLessonInCourse(lessonId, course.id);
-
     if (intent === "toggle-bookmark") {
       const bookmarked = toggleBookmark(db, currentUserId, lessonId, new Date());
       return { ok: true, bookmarked };
@@ -959,6 +961,10 @@ export async function action({ params, request }: Route.ActionArgs) {
     const quizId = Number(formData.get("quizId"));
     if (isNaN(quizId)) {
       throw data("Invalid quiz ID", { status: 400 });
+    }
+    // Only this lesson's quiz: content access here can't score a quiz elsewhere.
+    if (getQuizByLessonId(lessonId)?.id !== quizId) {
+      throw data("Quiz not found for this lesson", { status: 404 });
     }
 
     // Collect answers: form fields named "question-{questionId}" with value = optionId
@@ -1018,98 +1024,24 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
     curriculum,
     module: mod,
     lesson,
-    contentHtml,
-    lessonStatus,
-    enrolled,
+    access,
     currentUserId,
     prevLesson,
     nextLesson,
-    quiz,
-    bestAttempt,
-    lastWatchPosition,
-    watchProgress,
-    lessonProgressMap,
-    pppBlocked,
-    pppBlockedCountry,
-    pppPurchaseCountry,
-    comments,
-    canViewContent,
-    canModerate,
     instructorName,
-    bookmarked,
-    note,
   } = loaderData;
-  const [autoplay, toggleAutoplay] = useAutoplay();
-  const fetcher = useFetcher({ key: `mark-complete-${lesson.id}` });
-  const quizFetcher = useFetcher({ key: `quiz-${lesson.id}` });
-  const navigate = useNavigate();
-
-  const isMarking =
-    fetcher.state !== "idle" &&
-    fetcher.formData?.get("intent") === "mark-complete";
-
-  const justCompleted = fetcher.data?.success;
-
-  const isCompleted =
-    lessonStatus === LessonProgressStatus.Completed || justCompleted;
-
-  // Navigate to next lesson after marking complete
-  useEffect(() => {
-    if (justCompleted && nextLesson) {
-      navigate(`/courses/${course.slug}/lessons/${nextLesson.id}`);
-    }
-  }, [justCompleted, nextLesson, course.slug, navigate]);
-
-  const quizResult = quizFetcher.data?.quizResult ?? null;
-  const isSubmittingQuiz = quizFetcher.state !== "idle";
-
-  if (pppBlocked) {
-    const purchaseCountryName = pppPurchaseCountry
-      ? (COUNTRIES.find((c) => c.code === pppPurchaseCountry)?.name ??
-        pppPurchaseCountry)
-      : "your original country";
-    const currentCountryName = pppBlockedCountry
-      ? (COUNTRIES.find((c) => c.code === pppBlockedCountry)?.name ??
-        pppBlockedCountry)
-      : "a different country";
-
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center p-6">
-        <div className="max-w-md text-center">
-          <ShieldAlert className="mx-auto mb-4 size-16 text-amber-500" />
-          <h1 className="mb-3 text-2xl font-bold">Access Restricted</h1>
-          <p className="mb-4 text-muted-foreground">
-            You purchased this course with a Purchasing Power Parity discount
-            while in <strong>{purchaseCountryName}</strong>, but you're
-            currently accessing from <strong>{currentCountryName}</strong>.
-          </p>
-          <p className="mb-6 text-sm text-muted-foreground">
-            PPP-discounted courses can only be accessed from the country where
-            the purchase was made. This helps keep courses affordable for
-            students in lower-income regions.
-          </p>
-          <div className="flex items-center justify-center gap-3">
-            <Link to={`/courses/${course.slug}`}>
-              <Button variant="outline">
-                <MapPin className="mr-2 size-4" />
-                Back to Course
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="flex">
-      {/* Curriculum Sidebar */}
+      {/* Curriculum Sidebar — part of the preview everyone sees */}
       <CurriculumSidebar
         course={course}
         curriculum={curriculum}
         currentLessonId={lesson.id}
-        lessonProgressMap={lessonProgressMap}
-        enrolled={enrolled}
+        lessonProgressMap={
+          access.kind === "allowed" ? access.content.lessonProgressMap : {}
+        }
+        showProgress={access.kind === "allowed"}
       />
 
       <div className="flex-1 p-6 lg:p-8">
@@ -1137,134 +1069,29 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
         </nav>
 
         <div className="mx-auto max-w-4xl">
-          {/* Lesson Title */}
-          <div className="mb-2 flex items-start justify-between gap-3">
-            <h1 className="text-3xl font-bold">{lesson.title}</h1>
-            {canViewContent && currentUserId && (
-              <BookmarkToggle bookmarked={bookmarked} />
-            )}
-          </div>
-          <div className="mb-6 flex items-center gap-3">
-            {lesson.durationMinutes && (
-              <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                <Clock className="size-4" />
-                {formatDuration(lesson.durationMinutes, true, false, false)}
-              </div>
-            )}
-            {lesson.githubRepoUrl && (
-              <a
-                href={lesson.githubRepoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Button variant="outline" size="sm">
-                  <Github className="mr-1.5 size-4" />
-                  Open Code
-                </Button>
-              </a>
-            )}
-          </div>
-
-          {/* YouTube Video */}
-          {lesson.videoUrl && (
-            <YouTubePlayer
-              videoUrl={lesson.videoUrl}
-              lessonId={lesson.id}
-              title={lesson.title}
-              startPosition={lastWatchPosition}
-              durationMinutes={lesson.durationMinutes}
-              watchProgress={watchProgress}
-              trackingEnabled={enrolled && !!currentUserId}
-              autoplay={autoplay}
-              onToggleAutoplay={toggleAutoplay}
-            />
-          )}
-
-          {/* Note — under the video, so the Student can write while they watch */}
-          {canViewContent && currentUserId && <LessonNote note={note} />}
-
-          {/* Lesson Content */}
-          {contentHtml && (
-            <div
-              className="prose prose-neutral dark:prose-invert mb-8 max-w-none"
-              dangerouslySetInnerHTML={{ __html: contentHtml }}
-            />
-          )}
-
-          {!contentHtml && !lesson.videoUrl && (
-            <Card className="mb-8">
-              <CardContent className="py-12 text-center text-muted-foreground">
-                No content has been added to this lesson yet.
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Quiz Section */}
-          {quiz && enrolled && currentUserId && (
-            <QuizSection
-              quiz={quiz}
-              bestAttempt={bestAttempt}
-              quizResult={quizResult}
-              quizFetcher={quizFetcher}
-              isSubmitting={isSubmittingQuiz}
-            />
-          )}
-
-          {/* Mark Complete / Up Next */}
-          {enrolled && currentUserId && (
-            <div className="mb-8">
-              {isCompleted ? (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2 text-green-600">
-                    <CheckCircle2 className="size-5" />
-                    <span className="font-medium">Lesson completed</span>
-                  </div>
-                  {nextLesson && (
-                    <Link
-                      to={`/courses/${course.slug}/lessons/${nextLesson.id}`}
-                    >
-                      <Button variant="outline" size="sm">
-                        Up next: {nextLesson.title}
-                        <ChevronRight className="ml-1 size-4" />
-                      </Button>
-                    </Link>
-                  )}
-                </div>
-              ) : nextLesson ? (
-                <fetcher.Form method="post">
-                  <input type="hidden" name="intent" value="mark-complete" />
-                  <Button disabled={isMarking}>
-                    {isMarking ? (
-                      "Completing..."
-                    ) : (
-                      <>
-                        Up next: {nextLesson.title}
-                        <ChevronRight className="ml-1 size-4" />
-                      </>
-                    )}
-                  </Button>
-                </fetcher.Form>
-              ) : (
-                <fetcher.Form method="post">
-                  <input type="hidden" name="intent" value="mark-complete" />
-                  <Button disabled={isMarking}>
-                    <CheckCircle2 className="mr-2 size-4" />
-                    {isMarking ? "Marking..." : "Mark as Complete"}
-                  </Button>
-                </fetcher.Form>
-              )}
-            </div>
-          )}
-
-          {/* Questions & Discussion — confidential to people with access */}
-          {canViewContent && (
-            <CommentThread
-              comments={comments}
+          {access.kind === "allowed" ? (
+            <LessonContent
+              course={course}
+              lesson={lesson}
+              content={access.content}
               currentUserId={currentUserId}
-              canModerate={canModerate}
-              canPost
+              canModerate={access.staff}
               instructorName={instructorName}
+              nextLesson={nextLesson}
             />
+          ) : (
+            <>
+              <div className="mb-6">
+                <h1 className="mb-2 text-3xl font-bold">{lesson.title}</h1>
+                {lesson.durationMinutes && (
+                  <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Clock className="size-4" />
+                    {formatDuration(lesson.durationMinutes, true, false, false)}
+                  </div>
+                )}
+              </div>
+              <Paywall access={access} courseSlug={course.slug} />
+            </>
           )}
 
           {/* Prev/Next Navigation */}
@@ -1320,6 +1147,236 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
   );
 }
 
+type LoaderData = Route.ComponentProps["loaderData"];
+type Content = Extract<LoaderData["access"], { kind: "allowed" }>["content"];
+
+/**
+ * What a Viewer without Course Access to the content sees in its place.
+ */
+function Paywall({
+  access,
+  courseSlug,
+}: {
+  access: Exclude<LoaderData["access"], { kind: "allowed" }>;
+  courseSlug: string;
+}) {
+  if (access.kind === "ppp-blocked") {
+    return (
+      <Card className="mb-8">
+        <CardContent className="py-10 text-center">
+          <ShieldAlert className="mx-auto mb-4 size-12 text-amber-500" />
+          <h2 className="mb-3 text-xl font-semibold">Access Restricted</h2>
+          <p className="mb-4 text-muted-foreground">
+            You purchased this course with a Purchasing Power Parity discount
+            while in <strong>{countryName(access.purchaseCountry)}</strong>,
+            but you're currently accessing from{" "}
+            <strong>{countryName(access.currentCountry)}</strong>.
+          </p>
+          <p className="mb-6 text-sm text-muted-foreground">
+            PPP-discounted courses can only be accessed from the country where
+            the purchase was made. This helps keep courses affordable for
+            students in lower-income regions.
+          </p>
+          <Link to={`/courses/${courseSlug}`}>
+            <Button variant="outline">
+              <MapPin className="mr-2 size-4" />
+              Back to Course
+            </Button>
+          </Link>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="mb-8">
+      <CardContent className="py-10 text-center">
+        <Lock className="mx-auto mb-4 size-12 text-muted-foreground" />
+        <h2 className="mb-3 text-xl font-semibold">
+          This lesson is for enrolled Students
+        </h2>
+        <p className="mb-6 text-muted-foreground">
+          {access.kind === "signed-out"
+            ? "Sign in and enroll in this course to watch this lesson, take its quiz and join the discussion."
+            : "Enroll in this course to watch this lesson, take its quiz and join the discussion."}
+        </p>
+        <Link to={`/courses/${courseSlug}`}>
+          <Button>View the course</Button>
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}
+
+function LessonContent({
+  course,
+  lesson,
+  content,
+  currentUserId,
+  canModerate,
+  instructorName,
+  nextLesson,
+}: {
+  course: LoaderData["course"];
+  lesson: LoaderData["lesson"];
+  content: Content;
+  currentUserId: number | null;
+  canModerate: boolean;
+  instructorName: string;
+  nextLesson: LoaderData["nextLesson"];
+}) {
+  const [autoplay, toggleAutoplay] = useAutoplay();
+  const fetcher = useFetcher({ key: `mark-complete-${lesson.id}` });
+  const quizFetcher = useFetcher({ key: `quiz-${lesson.id}` });
+  const navigate = useNavigate();
+
+  const isMarking =
+    fetcher.state !== "idle" &&
+    fetcher.formData?.get("intent") === "mark-complete";
+
+  const justCompleted = fetcher.data?.success;
+
+  const isCompleted =
+    content.lessonStatus === LessonProgressStatus.Completed || justCompleted;
+
+  // Navigate to next lesson after marking complete
+  useEffect(() => {
+    if (justCompleted && nextLesson) {
+      navigate(`/courses/${course.slug}/lessons/${nextLesson.id}`);
+    }
+  }, [justCompleted, nextLesson, course.slug, navigate]);
+
+  const quizResult = quizFetcher.data?.quizResult ?? null;
+  const isSubmittingQuiz = quizFetcher.state !== "idle";
+
+  return (
+    <>
+      {/* Lesson Title */}
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <h1 className="text-3xl font-bold">{lesson.title}</h1>
+        <BookmarkToggle bookmarked={content.bookmarked} />
+      </div>
+      <div className="mb-6 flex items-center gap-3">
+        {lesson.durationMinutes && (
+          <div className="flex items-center gap-1 text-sm text-muted-foreground">
+            <Clock className="size-4" />
+            {formatDuration(lesson.durationMinutes, true, false, false)}
+          </div>
+        )}
+        {content.githubRepoUrl && (
+          <a
+            href={content.githubRepoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Button variant="outline" size="sm">
+              <Github className="mr-1.5 size-4" />
+              Open Code
+            </Button>
+          </a>
+        )}
+      </div>
+
+      {/* YouTube Video */}
+      {content.videoUrl && (
+        <YouTubePlayer
+          videoUrl={content.videoUrl}
+          lessonId={lesson.id}
+          courseId={course.id}
+          title={lesson.title}
+          startPosition={content.lastWatchPosition}
+          durationMinutes={lesson.durationMinutes}
+          watchProgress={content.watchProgress}
+          trackingEnabled
+          autoplay={autoplay}
+          onToggleAutoplay={toggleAutoplay}
+        />
+      )}
+
+      {/* Note — under the video, so the Student can write while they watch */}
+      <LessonNote note={content.note} />
+
+      {/* Lesson Content */}
+      {content.contentHtml && (
+        <div
+          className="prose prose-neutral dark:prose-invert mb-8 max-w-none"
+          dangerouslySetInnerHTML={{ __html: content.contentHtml }}
+        />
+      )}
+
+      {!content.contentHtml && !content.videoUrl && (
+        <Card className="mb-8">
+          <CardContent className="py-12 text-center text-muted-foreground">
+            No content has been added to this lesson yet.
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Quiz Section */}
+      {content.quiz && (
+        <QuizSection
+          quiz={content.quiz}
+          bestAttempt={content.bestAttempt}
+          quizResult={quizResult}
+          quizFetcher={quizFetcher}
+          isSubmitting={isSubmittingQuiz}
+        />
+      )}
+
+      {/* Mark Complete / Up Next */}
+      <div className="mb-8">
+        {isCompleted ? (
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 text-green-600">
+              <CheckCircle2 className="size-5" />
+              <span className="font-medium">Lesson completed</span>
+            </div>
+            {nextLesson && (
+              <Link to={`/courses/${course.slug}/lessons/${nextLesson.id}`}>
+                <Button variant="outline" size="sm">
+                  Up next: {nextLesson.title}
+                  <ChevronRight className="ml-1 size-4" />
+                </Button>
+              </Link>
+            )}
+          </div>
+        ) : nextLesson ? (
+          <fetcher.Form method="post">
+            <input type="hidden" name="intent" value="mark-complete" />
+            <Button disabled={isMarking}>
+              {isMarking ? (
+                "Completing..."
+              ) : (
+                <>
+                  Up next: {nextLesson.title}
+                  <ChevronRight className="ml-1 size-4" />
+                </>
+              )}
+            </Button>
+          </fetcher.Form>
+        ) : (
+          <fetcher.Form method="post">
+            <input type="hidden" name="intent" value="mark-complete" />
+            <Button disabled={isMarking}>
+              <CheckCircle2 className="mr-2 size-4" />
+              {isMarking ? "Marking..." : "Mark as Complete"}
+            </Button>
+          </fetcher.Form>
+        )}
+      </div>
+
+      {/* Questions & Discussion — confidential to people with access */}
+      <CommentThread
+        comments={content.comments}
+        currentUserId={currentUserId}
+        canModerate={canModerate}
+        canPost
+        instructorName={instructorName}
+      />
+    </>
+  );
+}
+
 function BookmarkToggle({ bookmarked }: { bookmarked: boolean }) {
   const fetcher = useFetcher<{ ok: boolean }>();
   const isSaving = fetcher.state !== "idle";
@@ -1342,7 +1399,7 @@ function BookmarkToggle({ bookmarked }: { bookmarked: boolean }) {
 function LessonNote({
   note,
 }: {
-  note: Route.ComponentProps["loaderData"]["note"];
+  note: Content["note"];
 }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const isSaving = fetcher.state !== "idle";
@@ -1390,7 +1447,7 @@ function CurriculumSidebar({
   curriculum,
   currentLessonId,
   lessonProgressMap,
-  enrolled,
+  showProgress,
 }: {
   course: { id: number; title: string; slug: string };
   curriculum: Array<{
@@ -1400,7 +1457,7 @@ function CurriculumSidebar({
   }>;
   currentLessonId: number;
   lessonProgressMap: Record<number, string>;
-  enrolled: boolean;
+  showProgress: boolean;
 }) {
   // Find which module the current lesson belongs to
   const currentModuleId = curriculum.find((m) =>
@@ -1478,7 +1535,7 @@ function CurriculumSidebar({
                                 : "text-muted-foreground hover:bg-muted hover:text-foreground"
                             )}
                           >
-                            {enrolled ? (
+                            {showProgress ? (
                               isCompleted ? (
                                 <CheckCircle2 className="size-3.5 shrink-0 text-green-500" />
                               ) : isInProgress ? (
