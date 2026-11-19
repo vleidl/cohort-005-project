@@ -84,12 +84,12 @@ async function seed() {
     DROP TABLE IF EXISTS quiz_questions;
     DROP TABLE IF EXISTS quizzes;
     DROP TABLE IF EXISTS lesson_progress;
+    DROP TABLE IF EXISTS enrollments;
     DROP TABLE IF EXISTS coupons;
     DROP TABLE IF EXISTS team_members;
     DROP TABLE IF EXISTS teams;
     DROP TABLE IF EXISTS refunds;
     DROP TABLE IF EXISTS purchases;
-    DROP TABLE IF EXISTS enrollments;
     DROP TABLE IF EXISTS lessons;
     DROP TABLE IF EXISTS modules;
     DROP TABLE IF EXISTS courses;
@@ -1791,33 +1791,6 @@ This course is still in draft while the cluster examples are rewritten against t
     `Created ${countRows(schema.quizzes)} quizzes with ${countRows(schema.quizQuestions)} questions and ${countRows(schema.quizOptions)} options.`
   );
 
-  // ─── Enrollments ───
-  // Varied enrollment patterns:
-  // - Emma: enrolled in both courses (nearly complete in course 1, mid-way in course 2)
-  // - James: enrolled in course 1 only (completed)
-  // - Olivia: enrolled in both courses (just started course 1, mid-way in course 2)
-  // - Liam: enrolled in course 2 only (just started, abandoned)
-  // - Sophia: enrolled in course 1 only (recently enrolled, barely started)
-
-  db.insert(schema.enrollments)
-    .values([
-      { userId: students[0].id, courseId: course1.id, enrolledAt: daysAgo(50) },
-      { userId: students[0].id, courseId: course2.id, enrolledAt: daysAgo(40) },
-      {
-        userId: students[1].id,
-        courseId: course1.id,
-        enrolledAt: daysAgo(45),
-        completedAt: daysAgo(10),
-      },
-      { userId: students[2].id, courseId: course1.id, enrolledAt: daysAgo(35) },
-      { userId: students[2].id, courseId: course2.id, enrolledAt: daysAgo(30) },
-      { userId: students[3].id, courseId: course2.id, enrolledAt: daysAgo(25) },
-      { userId: students[4].id, courseId: course1.id, enrolledAt: daysAgo(15) },
-    ])
-    .run();
-
-  console.log(`Created ${countRows(schema.enrollments)} enrollments.`);
-
   // ─── Course Ratings ───
   // Star ratings from enrolled students only. Not everyone rates.
   // Course 1 averages 4.3 (4 ratings), course 2 averages 4.5 (2 ratings).
@@ -2253,7 +2226,8 @@ This course is still in draft while the cluster examples are rewritten against t
     .returning()
     .all();
 
-  db.insert(schema.purchases)
+  const [emmaCourse2Purchase] = db
+    .insert(schema.purchases)
     .values({
       userId: students[0].id, // Emma — bought course 2 individually
       courseId: course2.id,
@@ -2261,9 +2235,11 @@ This course is still in draft while the cluster examples are rewritten against t
       country: "US",
       createdAt: daysAgo(40),
     })
-    .run();
+    .returning()
+    .all();
 
-  db.insert(schema.purchases)
+  const [jamesPurchase] = db
+    .insert(schema.purchases)
     .values({
       userId: students[1].id, // James — bought course 1 with PPP discount (India)
       courseId: course1.id,
@@ -2271,9 +2247,11 @@ This course is still in draft while the cluster examples are rewritten against t
       country: "IN",
       createdAt: daysAgo(45),
     })
-    .run();
+    .returning()
+    .all();
 
-  db.insert(schema.purchases)
+  const [oliviaPurchase] = db
+    .insert(schema.purchases)
     .values({
       userId: students[2].id, // Olivia — bought course 1 individually
       courseId: course1.id,
@@ -2281,9 +2259,11 @@ This course is still in draft while the cluster examples are rewritten against t
       country: "US",
       createdAt: daysAgo(35),
     })
-    .run();
+    .returning()
+    .all();
 
-  db.insert(schema.purchases)
+  const [sophiaPurchase] = db
+    .insert(schema.purchases)
     .values({
       userId: students[4].id, // Sophia — bought course 1 individually
       courseId: course1.id,
@@ -2291,7 +2271,8 @@ This course is still in draft while the cluster examples are rewritten against t
       country: "US",
       createdAt: daysAgo(15),
     })
-    .run();
+    .returning()
+    .all();
 
   console.log(`Created ${countRows(schema.purchases)} individual purchases.`);
 
@@ -2352,7 +2333,7 @@ This course is still in draft while the cluster examples are rewritten against t
   // Redeem 2 of the 5 coupons. Redeemers are named by email, not by position in
   // the students array — position would silently re-point these redemptions at
   // different people the moment a student is inserted rather than appended.
-  // Both already have an enrolment for course 2 from the enrolments section.
+  // Their Enrollments, linked to these Seats, are created below.
   db.update(schema.coupons)
     .set({
       redeemedByUserId: studentByEmail("olivia.martinez@student.dev").id,
@@ -2368,6 +2349,68 @@ This course is still in draft while the cluster examples are rewritten against t
     })
     .where(eq(schema.coupons.id, seededCoupons[1].id))
     .run();
+
+  // ─── Enrollments ───
+  // Each Enrollment records the Purchase that granted it, and the Seat too when
+  // it came from a Claimed Seat (docs/adr/0013). Varied enrollment patterns:
+  // - Emma: enrolled in both courses (nearly complete in course 1, mid-way in course 2)
+  // - James: enrolled in course 1 only (completed)
+  // - Olivia: enrolled in both courses (just started course 1; mid-way in course 2,
+  //   through a Seat on Bossy's Team Licence)
+  // - Liam: enrolled in course 2 only, through a Seat (just started, abandoned)
+  // - Sophia: enrolled in course 1 only (recently enrolled, barely started)
+
+  db.insert(schema.enrollments)
+    .values([
+      {
+        userId: students[0].id,
+        courseId: course1.id,
+        purchaseId: purchase1.id,
+        enrolledAt: daysAgo(50),
+      },
+      {
+        userId: students[0].id,
+        courseId: course2.id,
+        purchaseId: emmaCourse2Purchase.id,
+        enrolledAt: daysAgo(40),
+      },
+      {
+        userId: students[1].id,
+        courseId: course1.id,
+        purchaseId: jamesPurchase.id,
+        enrolledAt: daysAgo(45),
+        completedAt: daysAgo(10),
+      },
+      {
+        userId: students[2].id,
+        courseId: course1.id,
+        purchaseId: oliviaPurchase.id,
+        enrolledAt: daysAgo(35),
+      },
+      {
+        userId: studentByEmail("olivia.martinez@student.dev").id,
+        courseId: course2.id,
+        purchaseId: teamPurchase.id,
+        seatId: seededCoupons[0].id,
+        enrolledAt: daysAgo(30),
+      },
+      {
+        userId: studentByEmail("liam@example.com").id,
+        courseId: course2.id,
+        purchaseId: teamPurchase.id,
+        seatId: seededCoupons[1].id,
+        enrolledAt: daysAgo(25),
+      },
+      {
+        userId: students[4].id,
+        courseId: course1.id,
+        purchaseId: sophiaPurchase.id,
+        enrolledAt: daysAgo(15),
+      },
+    ])
+    .run();
+
+  console.log(`Created ${countRows(schema.enrollments)} enrollments.`);
 
   console.log(
     `Created 1 team with Bossy McBossface as admin, 1 team purchase, and ${seededCoupons.length} coupons (${countRows(schema.coupons, isNotNull(schema.coupons.redeemedByUserId))} redeemed, ${countRows(schema.coupons, isNull(schema.coupons.redeemedByUserId))} available).`
@@ -2443,6 +2486,21 @@ This course is still in draft while the cluster examples are rewritten against t
   const pppCountries = ["IN", "BR", "PH", "NG", "ID", "VN"];
 
   const sold = new Set<string>();
+
+  // These students claim Seats on Ava Nakamura's TypeScript Team Licence below.
+  // A Student has at most one Enrollment per course, so never sell them it too.
+  const nakamuraSeatHolders = [
+    "noah.blackwood@student.dev",
+    "isla.fernandes@student.dev",
+    "ethan.okafor@student.dev",
+    "mia.lindqvist@student.dev",
+    "lucas.moreau@student.dev",
+    "zara.haddad@student.dev",
+  ];
+  for (const email of nakamuraSeatHolders) {
+    sold.add(`${studentByEmail(email).id}:${course1.id}`);
+  }
+
   let generatedPurchases = 0;
   let generatedEnrollments = 0;
   let generatedProgressRows = 0;
@@ -2476,7 +2534,8 @@ This course is still in draft while the cluster examples are rewritten against t
       ? Math.round((target.course.price * 0.5) / 100) * 100
       : target.course.price;
 
-    db.insert(schema.purchases)
+    const [generatedPurchase] = db
+      .insert(schema.purchases)
       .values({
         userId: buyer.id,
         courseId: target.course.id,
@@ -2484,13 +2543,15 @@ This course is still in draft while the cluster examples are rewritten against t
         country,
         createdAt: daysAgo(purchasedDaysAgo),
       })
-      .run();
+      .returning()
+      .all();
     generatedPurchases++;
 
     db.insert(schema.enrollments)
       .values({
         userId: buyer.id,
         courseId: target.course.id,
+        purchaseId: generatedPurchase.id,
         enrolledAt: daysAgo(purchasedDaysAgo),
       })
       .run();
@@ -2705,6 +2766,8 @@ This course is still in draft while the cluster examples are rewritten against t
         .values({
           userId: redeemer.id,
           courseId: course.id,
+          purchaseId: purchase.id,
+          seatId: teamCoupons[i].id,
           enrolledAt: daysAgo(redeemedDaysAgo),
         })
         .run();
@@ -2720,14 +2783,7 @@ This course is still in draft while the cluster examples are rewritten against t
     8,
     "TEAM-TS-NAKAMURA",
     120,
-    [
-      "noah.blackwood@student.dev",
-      "isla.fernandes@student.dev",
-      "ethan.okafor@student.dev",
-      "mia.lindqvist@student.dev",
-      "lucas.moreau@student.dev",
-      "zara.haddad@student.dev",
-    ]
+    nakamuraSeatHolders
   );
 
   // Four seats on Design Systems, bought during launch week, none redeemed yet.
@@ -2760,6 +2816,7 @@ This course is still in draft while the cluster examples are rewritten against t
     .values({
       userId: liam.id,
       courseId: course1.id,
+      purchaseId: liamPurchase.id,
       enrolledAt: daysAgo(9),
     })
     .run();

@@ -39,15 +39,68 @@ function addUser(name: string, role = UserRole.Student) {
     .get();
 }
 
-function enroll(userId: number, courseId: number) {
-  db.insert(schema.enrollments).values({ userId, courseId }).run();
+function buy(userId: number, country: string | null) {
+  return db
+    .insert(schema.purchases)
+    .values({ userId, courseId: course.id, amountPaid: 5000, country })
+    .returning()
+    .get();
 }
 
+/** An Individual Purchase and the Enrollment it granted. */
 function buyAndEnroll(userId: number, country: string | null) {
-  db.insert(schema.purchases)
-    .values({ userId, courseId: course.id, amountPaid: 5000, country })
+  const purchase = buy(userId, country);
+  db.insert(schema.enrollments)
+    .values({ userId, courseId: course.id, purchaseId: purchase.id })
     .run();
-  enroll(userId, course.id);
+}
+
+function enroll(userId: number) {
+  buyAndEnroll(userId, null);
+}
+
+/** A Team Licence with one Seat, bought by `buyerId` for others. */
+function buyTeamLicence(buyerId: number, country: string | null) {
+  const purchase = buy(buyerId, country);
+  const team = db.insert(schema.teams).values({}).returning().get();
+  return db
+    .insert(schema.coupons)
+    .values({
+      teamId: team.id,
+      courseId: course.id,
+      code: `SEAT-${purchase.id}`,
+      purchaseId: purchase.id,
+    })
+    .returning()
+    .get();
+}
+
+function claimSeat(seat: typeof schema.coupons.$inferSelect, userId: number) {
+  db.update(schema.coupons)
+    .set({ redeemedByUserId: userId, redeemedAt: new Date().toISOString() })
+    .where(eq(schema.coupons.id, seat.id))
+    .run();
+  db.insert(schema.enrollments)
+    .values({
+      userId,
+      courseId: course.id,
+      purchaseId: seat.purchaseId,
+      seatId: seat.id,
+    })
+    .run();
+}
+
+/** An Individual Purchase whose Refund Request was approved: no Enrollment. */
+function buyAndRefund(userId: number, country: string | null) {
+  const purchase = buy(userId, country);
+  db.insert(schema.refunds)
+    .values({
+      purchaseId: purchase.id,
+      status: schema.RefundStatus.Approved,
+      reason: "Not for me.",
+      amountRefunded: purchase.amountPaid,
+    })
+    .run();
 }
 
 describe("decide", () => {
@@ -81,7 +134,7 @@ describe("decide", () => {
   });
 
   it("allows an enrolled Student, who is not staff", () => {
-    enroll(student.id, course.id);
+    enroll(student.id);
     expect(access.decide(viewer(student.id), course.id)).toMatchObject({
       kind: "allowed",
       userId: student.id,
@@ -178,6 +231,40 @@ describe("decide", () => {
       );
     });
 
+    it("blocks a Student on a Claimed Seat from a PPP Team Licence, reading from another country", () => {
+      const seat = buyTeamLicence(addUser("Tess Admin").id, "IN");
+      claimSeat(seat, student.id);
+      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject(
+        { kind: "ppp-blocked", purchaseCountry: "IN", currentCountry: "US" }
+      );
+    });
+
+    it("allows a Student on a Claimed Seat reading from the Team Licence's country", () => {
+      const seat = buyTeamLicence(addUser("Tess Admin").id, "IN");
+      claimSeat(seat, student.id);
+      expect(access.decide(viewer(student.id, "IN"), course.id).kind).toBe(
+        "allowed"
+      );
+    });
+
+    it("checks a Student whose earlier Purchase was refunded against their Seat's Team Licence", () => {
+      buyAndRefund(student.id, "US");
+      const seat = buyTeamLicence(addUser("Tess Admin").id, "IN");
+      claimSeat(seat, student.id);
+      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject(
+        { kind: "ppp-blocked", purchaseCountry: "IN", currentCountry: "US" }
+      );
+    });
+
+    it("checks a Team Admin against their own Individual Purchase, not their Team Licence", () => {
+      const teamAdmin = addUser("Tess Admin");
+      buyTeamLicence(teamAdmin.id, "IN");
+      buyAndEnroll(teamAdmin.id, "US");
+      expect(access.decide(viewer(teamAdmin.id, "US"), course.id).kind).toBe(
+        "allowed"
+      );
+    });
+
     it("never blocks on a course with PPP turned off", () => {
       db.update(schema.courses)
         .set({ pppEnabled: false })
@@ -238,7 +325,7 @@ describe("requireContent", () => {
   });
 
   it("returns the course, the user and whether they are staff on success", () => {
-    enroll(student.id, course.id);
+    enroll(student.id);
     expect(access.requireContent(viewer(student.id), course.id)).toMatchObject({
       course: { id: course.id, title: course.title },
       userId: student.id,

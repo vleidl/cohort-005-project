@@ -93,15 +93,18 @@ export function decide(
 }
 
 /**
- * The country of the Purchase the PPP check compares against. Still today's
- * rule: any Purchase of this course by this Student. Ticket #69 replaces it
- * with the Purchase linked to the Enrollment (ADR-0013).
+ * The country of the Purchase that granted the Student's Enrollment
+ * (docs/adr/0013): their own Individual Purchase, or the Team Licence behind
+ * their Claimed Seat. This is the country the PPP check compares against.
  */
 function purchaseCountry(db: Db, userId: number, courseId: number) {
   const purchase = db
     .select({ country: purchases.country })
-    .from(purchases)
-    .where(and(eq(purchases.userId, userId), eq(purchases.courseId, courseId)))
+    .from(enrollments)
+    .innerJoin(purchases, eq(purchases.id, enrollments.purchaseId))
+    .where(
+      and(eq(enrollments.userId, userId), eq(enrollments.courseId, courseId))
+    )
     .get();
   return purchase?.country ?? null;
 }

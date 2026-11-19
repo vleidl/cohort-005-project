@@ -86,7 +86,7 @@ function buyForSelf(userId: number, daysAgo = 3, amountPaid = 7900) {
     .returning()
     .get();
   db.insert(schema.enrollments)
-    .values({ userId, courseId: base.course.id })
+    .values({ userId, courseId: base.course.id, purchaseId: purchase.id })
     .run();
   return purchase;
 }
@@ -119,12 +119,19 @@ function buySeats(userId: number, seats: number, daysAgo = 3) {
 }
 
 function claimSeat(seatId: number, userId: number) {
-  db.update(schema.coupons)
+  const seat = db
+    .update(schema.coupons)
     .set({ redeemedByUserId: userId, redeemedAt: daysBefore(1) })
     .where(eq(schema.coupons.id, seatId))
-    .run();
+    .returning()
+    .get();
   db.insert(schema.enrollments)
-    .values({ userId, courseId: base.course.id })
+    .values({
+      userId,
+      courseId: base.course.id,
+      purchaseId: seat.purchaseId,
+      seatId: seat.id,
+    })
     .run();
 }
 
@@ -315,10 +322,28 @@ describe("approving a Refund Request", () => {
     );
   });
 
-  it("keeps the buyer's Enrollment if they also hold a Claimed Seat for the course", async () => {
+  it("ends only the Enrollment linked to the refunded Purchase", async () => {
+    const purchase = buyForSelf(base.user.id);
+    const ben = addStudent("Ben");
+    buyForSelf(ben.id);
+    const priya = addStudent("Priya");
+    const { seats } = buySeats(priya.id, 1);
+    const cara = addStudent("Cara");
+    claimSeat(seats[0].id, cara.id);
+    const id = await raise(purchase.id, base.user.id);
+
+    await approveRefundRequest(db, id, platformAdmin.id, null, NOW, notifications);
+
+    expect(isEnrolled(base.user.id)).toBe(false);
+    expect(isEnrolled(ben.id)).toBe(true);
+    expect(isEnrolled(cara.id)).toBe(true);
+  });
+
+  it("keeps the Enrollment of a buyer enrolled through a Claimed Seat", async () => {
     const priya = addStudent("Priya");
     const { seats } = buySeats(priya.id, 2);
-    // Liam claims a Seat first, so his Enrollment came from it.
+    // Liam claims a Seat first, so his Enrollment is linked to the Team
+    // Licence, not to the Individual Purchase he refunds.
     claimSeat(seats[0].id, base.user.id);
     const purchase = db
       .insert(schema.purchases)

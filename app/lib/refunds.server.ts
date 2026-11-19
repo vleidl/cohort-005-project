@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { alias } from "drizzle-orm/sqlite-core";
 import * as schema from "~/db/schema";
@@ -30,7 +30,7 @@ import {
   type RuleBreak,
 } from "~/lib/refund-rules";
 
-// docs/adr/0001–0004 explain why Refunds work the way they do.
+// docs/adr/0001–0003 and 0013 explain why Refunds work the way they do.
 
 export type Db = BetterSQLite3Database<typeof schema>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -645,9 +645,8 @@ function findOpenRefundRequest(
 /**
  * Approves an Open Refund Request and ends what its Purchase granted.
  *
- * - An Individual Purchase: the buyer loses their Enrollment, unless
- *   they also hold a Claimed Seat for the course (docs/adr/0004). Their progress stays
- *   (docs/adr/0001).
+ * - An Individual Purchase: exactly the Enrollment linked to it ends
+ *   (docs/adr/0013). Their progress stays (docs/adr/0001).
  * - A Team Licence: its Unclaimed Seats can never be claimed. Refused if any
  *   Seat has been claimed (docs/adr/0003).
  */
@@ -683,28 +682,9 @@ export async function approveRefundRequest(
         )
         .run();
     } else {
-      const claimedSeat = tx
-        .select({ id: coupons.id })
-        .from(coupons)
-        .where(
-          and(
-            eq(coupons.redeemedByUserId, purchase.userId),
-            eq(coupons.courseId, purchase.courseId),
-            isNotNull(coupons.redeemedAt)
-          )
-        )
-        .get();
-
-      if (!claimedSeat) {
-        tx.delete(enrollments)
-          .where(
-            and(
-              eq(enrollments.userId, purchase.userId),
-              eq(enrollments.courseId, purchase.courseId)
-            )
-          )
-          .run();
-      }
+      tx.delete(enrollments)
+        .where(eq(enrollments.purchaseId, purchase.id))
+        .run();
     }
 
     tx.update(refunds)

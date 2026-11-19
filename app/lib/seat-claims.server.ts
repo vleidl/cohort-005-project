@@ -101,10 +101,12 @@ function claimSeatInTransaction(
       };
     }
 
+    // The Enrollment records the Seat and its Team Licence (docs/adr/0013).
     const enrolled = enrollStudentInTransaction(
       tx,
       studentId,
       seat.courseId,
+      { purchaseId: seat.purchaseId, seatId: seat.id },
       now
     );
     if (!enrolled.ok) return enrolled;

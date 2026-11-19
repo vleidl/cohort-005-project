@@ -133,8 +133,22 @@ export const enrollments = sqliteTable(
       .notNull()
       .$defaultFn(() => new Date().toISOString()),
     completedAt: text("completed_at"),
+    // The Purchase that granted the Enrollment (docs/adr/0013): the Student's
+    // own Individual Purchase, or the Team Licence behind their Claimed Seat.
+    purchaseId: integer("purchase_id")
+      .notNull()
+      .references(() => purchases.id),
+    // Set only for an Enrollment from a Claimed Seat.
+    seatId: integer("seat_id").references(() => coupons.id),
   },
-  (table) => [index("enrollments_course_idx").on(table.courseId)]
+  (table) => [
+    index("enrollments_course_idx").on(table.courseId),
+    uniqueIndex("enrollments_user_course_unique").on(
+      table.userId,
+      table.courseId
+    ),
+    index("enrollments_purchase_idx").on(table.purchaseId),
+  ]
 );
 
 export const lessonProgress = sqliteTable(

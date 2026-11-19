@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import * as schema from "~/db/schema";
-import { enrollStudent, isEnrolled } from "./enrollments.server";
+import { buyCourse, isEnrolled } from "./enrollments.server";
 import { approveRefundRequest, raiseRefundRequest } from "./refunds.server";
 import { claimSeat } from "./seat-claims.server";
 import {
@@ -60,7 +60,39 @@ function buySeats(seats: number, country: string | null = null) {
   return { purchase, seats: seatRows };
 }
 
+function buyForSelf() {
+  return buyCourse(
+    db,
+    {
+      studentId: base.user.id,
+      courseId: base.course.id,
+      amountPaid: 7900,
+      country: null,
+      now: NOW,
+    },
+    fakeNotifications()
+  );
+}
+
 describe("claiming a Seat", () => {
+  it("records the Seat and its Team Licence's Purchase on the Enrollment", async () => {
+    const { purchase, seats } = buySeats(2);
+
+    const result = await claimSeat(
+      db,
+      seats[1].code,
+      base.user.id,
+      "GB",
+      NOW,
+      notifications
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      enrollment: { purchaseId: purchase.id, seatId: seats[1].id },
+    });
+  });
+
   it("enrols the Student and marks the Seat claimed", async () => {
     const { seats } = buySeats(1);
 
@@ -141,13 +173,7 @@ describe("claiming a Seat", () => {
 
   it("refuses a Student already enrolled and leaves the Seat unclaimed", async () => {
     const { seats } = buySeats(1);
-    await enrollStudent(
-      db,
-      base.user.id,
-      base.course.id,
-      NOW,
-      fakeNotifications()
-    );
+    await buyForSelf();
 
     expect(
       await claimSeat(db, seats[0].code, base.user.id, "GB", NOW, notifications)
@@ -184,13 +210,7 @@ describe("claiming a Seat", () => {
 
   it("refuses an enrolled Student for that reason, before the country", async () => {
     const { seats } = buySeats(1, "GB");
-    await enrollStudent(
-      db,
-      base.user.id,
-      base.course.id,
-      NOW,
-      fakeNotifications()
-    );
+    await buyForSelf();
 
     expect(
       await claimSeat(db, seats[0].code, base.user.id, "IN", NOW, notifications)

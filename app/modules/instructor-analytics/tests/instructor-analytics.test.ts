@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { CourseStatus, LessonProgressStatus, UserRole } from "~/db/schema";
@@ -135,9 +135,29 @@ function buySeats(
   return { purchase, seats };
 }
 
+/**
+ * An Enrollment linked to the Student's own Purchase of the course, or to a
+ * free one when the test hasn't bought it (an Enrollment always has one).
+ */
 function enroll(userId: number, courseId: number, daysBack = 2) {
+  const purchase =
+    db
+      .select()
+      .from(schema.purchases)
+      .where(
+        and(
+          eq(schema.purchases.userId, userId),
+          eq(schema.purchases.courseId, courseId)
+        )
+      )
+      .get() ?? buy(userId, courseId, 0, { daysBack });
   db.insert(schema.enrollments)
-    .values({ userId, courseId, enrolledAt: daysAgo(daysBack) })
+    .values({
+      userId,
+      courseId,
+      purchaseId: purchase.id,
+      enrolledAt: daysAgo(daysBack),
+    })
     .run();
 }
 
@@ -150,7 +170,15 @@ function claimSeat(
     .set({ redeemedByUserId: userId, redeemedAt: daysAgo(daysBack) })
     .where(eq(schema.coupons.id, seat.id))
     .run();
-  enroll(userId, seat.courseId, daysBack);
+  db.insert(schema.enrollments)
+    .values({
+      userId,
+      courseId: seat.courseId,
+      purchaseId: seat.purchaseId,
+      seatId: seat.id,
+      enrolledAt: daysAgo(daysBack),
+    })
+    .run();
 }
 
 function rate(userId: number, courseId: number, rating: number, daysBack = 2) {
