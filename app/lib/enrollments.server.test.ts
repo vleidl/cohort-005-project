@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import * as schema from "~/db/schema";
-import { enrollStudent, isEnrolled } from "./enrollments.server";
+import { eq } from "drizzle-orm";
+import { buyCourse, enrollStudent, isEnrolled } from "./enrollments.server";
 import { approveRefundRequest, raiseRefundRequest } from "./refunds.server";
 import {
   fakeNotifications,
@@ -119,6 +120,82 @@ describe("enrolling a Student", () => {
     });
     const [first, second] = notifications.sent.map((n) => n.idempotencyKey);
     expect(first).not.toBe(second);
+  });
+});
+
+function buy() {
+  return buyCourse(
+    db,
+    {
+      studentId: base.user.id,
+      courseId: base.course.id,
+      amountPaid: 7900,
+      country: null,
+      now: NOW,
+    },
+    notifications
+  );
+}
+
+function purchasesOf(userId: number) {
+  return db
+    .select()
+    .from(schema.purchases)
+    .where(eq(schema.purchases.userId, userId))
+    .all();
+}
+
+describe("buying a course for yourself", () => {
+  it("creates the Individual Purchase and the Enrollment together", async () => {
+    const result = await buyCourse(
+      db,
+      {
+        studentId: base.user.id,
+        courseId: base.course.id,
+        amountPaid: 3950,
+        country: "IN",
+        now: NOW,
+      },
+      notifications
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      purchase: {
+        userId: base.user.id,
+        courseId: base.course.id,
+        amountPaid: 3950,
+        country: "IN",
+      },
+      enrollment: {
+        userId: base.user.id,
+        courseId: base.course.id,
+        enrolledAt: NOW.toISOString(),
+      },
+    });
+    expect(isEnrolled(db, base.user.id, base.course.id)).toBe(true);
+  });
+
+  it("refuses a Student who is already enrolled, and creates no Purchase", async () => {
+    await enrollStudent(db, base.user.id, base.course.id, NOW, notifications);
+
+    expect(await buy()).toEqual({
+      ok: false,
+      error: "You are already enrolled in this course",
+    });
+    expect(purchasesOf(base.user.id)).toEqual([]);
+  });
+
+  it("leaves no Purchase when creating the Enrollment fails", async () => {
+    db.$client.exec(`
+      CREATE TRIGGER fail_enrollment BEFORE INSERT ON enrollments
+      BEGIN SELECT RAISE(ABORT, 'enrollment failed'); END;
+    `);
+
+    await expect(buy()).rejects.toThrow("enrollment failed");
+
+    expect(purchasesOf(base.user.id)).toEqual([]);
+    expect(notifications.sent).toEqual([]);
   });
 });
 
