@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createTestDb, seedBaseData, type TestDb } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { eq } from "drizzle-orm";
-import { buyCourse, isEnrolled } from "./enrollments.server";
+import { buyCourse, buyTeamLicence, isEnrolled } from "./enrollments.server";
 import { approveRefundRequest, raiseRefundRequest } from "./refunds.server";
 import {
   fakeNotifications,
@@ -168,6 +168,59 @@ describe("buying a course for yourself", () => {
       (n) => n.idempotencyKey
     );
     expect(firstKey).not.toBe(secondKey);
+  });
+});
+
+describe("buying a Team Licence", () => {
+  function buyLicence(seats: number) {
+    return buyTeamLicence(db, {
+      buyerId: base.user.id,
+      courseId: base.course.id,
+      amountPaid: 7900 * seats,
+      country: "IN",
+      seats,
+      now: NOW,
+    });
+  }
+
+  it("creates the Purchase and its Unclaimed Seats", () => {
+    const licence = buyLicence(3);
+
+    expect(licence.purchase).toMatchObject({
+      userId: base.user.id,
+      courseId: base.course.id,
+      amountPaid: 23700,
+      country: "IN",
+      createdAt: NOW.toISOString(),
+    });
+    expect(licence.seats).toHaveLength(3);
+    for (const seat of licence.seats) {
+      expect(seat).toMatchObject({
+        courseId: base.course.id,
+        purchaseId: licence.purchase.id,
+        redeemedByUserId: null,
+      });
+    }
+    expect(new Set(licence.seats.map((s) => s.code)).size).toBe(3);
+  });
+
+  it("creates no Enrollment for the buyer", () => {
+    buyLicence(2);
+
+    expect(isEnrolled(db, base.user.id, base.course.id)).toBe(false);
+  });
+
+  it("still lets the buyer buy the course for themselves", async () => {
+    buyLicence(1);
+
+    expect(await buy()).toMatchObject({ ok: true });
+  });
+
+  it("puts every Team Licence a Team Admin buys on the same team", () => {
+    const first = buyLicence(1);
+    const second = buyLicence(1);
+
+    expect(second.seats[0].teamId).toBe(first.seats[0].teamId);
   });
 });
 

@@ -1,7 +1,16 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "~/db/schema";
 import { and, eq } from "drizzle-orm";
-import { courses, enrollments, purchases } from "~/db/schema";
+import crypto from "crypto";
+import {
+  TeamMemberRole,
+  coupons,
+  courses,
+  enrollments,
+  purchases,
+  teamMembers,
+  teams,
+} from "~/db/schema";
 import {
   sendSafely,
   findNotificationPerson,
@@ -17,6 +26,7 @@ type Queryable = Db | Tx;
 
 type Enrollment = typeof enrollments.$inferSelect;
 type Purchase = typeof purchases.$inferSelect;
+type Seat = typeof coupons.$inferSelect;
 
 /** Whether the Student has an Enrollment on the course right now. */
 export function isEnrolled(
@@ -156,6 +166,87 @@ export async function buyCourse(
     await notifyInstructorOfEnrollment(db, result.enrollment, notifications);
   }
   return result;
+}
+
+/** What a Team Admin asks for when buying a Team Licence for others. */
+export type TeamLicenceRequest = {
+  buyerId: number;
+  courseId: number;
+  amountPaid: number;
+  country: string | null;
+  seats: number;
+  now: Date;
+};
+
+export type TeamLicence = {
+  purchase: Purchase;
+  team: typeof teams.$inferSelect;
+  seats: Seat[];
+};
+
+/**
+ * Buys a Team Licence: the Purchase and its Unclaimed Seats on the buyer's
+ * team (created on their first Team Licence), in one transaction. It grants
+ * Seats, not an Enrollment: the buyer can't take the course through it.
+ */
+export function buyTeamLicence(
+  db: Db,
+  request: TeamLicenceRequest
+): TeamLicence {
+  const { buyerId, courseId, amountPaid, country, seats, now } = request;
+  return db.transaction((tx): TeamLicence => {
+    const purchase = tx
+      .insert(purchases)
+      .values({
+        userId: buyerId,
+        courseId,
+        amountPaid,
+        country,
+        createdAt: now.toISOString(),
+      })
+      .returning()
+      .get();
+    const team = teamOfTeamAdmin(tx, buyerId);
+    const created = Array.from({ length: seats }, () =>
+      tx
+        .insert(coupons)
+        .values({
+          teamId: team.id,
+          courseId,
+          code: crypto.randomBytes(12).toString("base64url"),
+          purchaseId: purchase.id,
+        })
+        .returning()
+        .get()
+    );
+    return { purchase, team, seats: created };
+  });
+}
+
+/** The team the Team Admin buys for, created on their first Team Licence. */
+function teamOfTeamAdmin(tx: Tx, teamAdminId: number) {
+  const existing = tx
+    .select({ team: teams })
+    .from(teamMembers)
+    .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+    .where(
+      and(
+        eq(teamMembers.userId, teamAdminId),
+        eq(teamMembers.role, TeamMemberRole.Admin)
+      )
+    )
+    .get();
+  if (existing) return existing.team;
+
+  const team = tx.insert(teams).values({}).returning().get();
+  tx.insert(teamMembers)
+    .values({
+      teamId: team.id,
+      userId: teamAdminId,
+      role: TeamMemberRole.Admin,
+    })
+    .run();
+  return team;
 }
 
 /**
