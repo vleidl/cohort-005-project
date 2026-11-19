@@ -180,15 +180,13 @@ describe("decide", () => {
 
     it("blocks a Student who bought at a discount and is now elsewhere, with both countries", () => {
       buyAndEnroll(student.id, "IN");
-      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject(
-        {
-          kind: "ppp-blocked",
-          userId: student.id,
-          course: { id: course.id },
-          purchaseCountry: "IN",
-          currentCountry: "US",
-        }
-      );
+      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject({
+        kind: "ppp-blocked",
+        userId: student.id,
+        course: { id: course.id },
+        purchaseCountry: "IN",
+        currentCountry: "US",
+      });
     });
 
     it("allows a discounted Student in the country they bought from", () => {
@@ -234,9 +232,11 @@ describe("decide", () => {
     it("blocks a Student on a Claimed Seat from a PPP Team Licence, reading from another country", () => {
       const seat = buyTeamLicence(addUser("Tess Admin").id, "IN");
       claimSeat(seat, student.id);
-      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject(
-        { kind: "ppp-blocked", purchaseCountry: "IN", currentCountry: "US" }
-      );
+      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject({
+        kind: "ppp-blocked",
+        purchaseCountry: "IN",
+        currentCountry: "US",
+      });
     });
 
     it("allows a Student on a Claimed Seat reading from the Team Licence's country", () => {
@@ -251,9 +251,11 @@ describe("decide", () => {
       buyAndRefund(student.id, "US");
       const seat = buyTeamLicence(addUser("Tess Admin").id, "IN");
       claimSeat(seat, student.id);
-      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject(
-        { kind: "ppp-blocked", purchaseCountry: "IN", currentCountry: "US" }
-      );
+      expect(access.decide(viewer(student.id, "US"), course.id)).toMatchObject({
+        kind: "ppp-blocked",
+        purchaseCountry: "IN",
+        currentCountry: "US",
+      });
     });
 
     it("checks a Team Admin against their own Individual Purchase, not their Team Licence", () => {
@@ -333,7 +335,11 @@ describe("requireContent", () => {
     });
     expect(
       access.requireContent(viewer(instructor.id), course.id)
-    ).toMatchObject({ course: { id: course.id }, userId: instructor.id, staff: true });
+    ).toMatchObject({
+      course: { id: course.id },
+      userId: instructor.id,
+      staff: true,
+    });
   });
 });
 
@@ -341,7 +347,10 @@ const NOT_STAFF = {
   status: 403,
   message: "Only this course's Instructor or a Platform Admin can do that.",
 };
-const SIGNED_OUT = { status: 401, message: "Select a user from the DevUI panel." };
+const SIGNED_OUT = {
+  status: 401,
+  message: "Select a user from the DevUI panel.",
+};
 
 describe("requireStaff", () => {
   it("lets the owning Instructor in and returns the course", () => {
@@ -376,9 +385,9 @@ describe("requireStaff", () => {
   });
 
   it("refuses a signed-out Viewer with 401", () => {
-    expect(
-      refusal(() => access.requireStaff(viewer(null), course.id))
-    ).toEqual(SIGNED_OUT);
+    expect(refusal(() => access.requireStaff(viewer(null), course.id))).toEqual(
+      SIGNED_OUT
+    );
   });
 
   it("refuses a course that doesn't exist with 404, not 403", () => {
@@ -404,12 +413,12 @@ describe("requirePlatformAdmin", () => {
   });
 
   it("refuses an Instructor and a Student with 403", () => {
-    expect(refusal(() => access.requirePlatformAdmin(viewer(instructor.id)))).toEqual(
-      NOT_ADMIN
-    );
-    expect(refusal(() => access.requirePlatformAdmin(viewer(student.id)))).toEqual(
-      NOT_ADMIN
-    );
+    expect(
+      refusal(() => access.requirePlatformAdmin(viewer(instructor.id)))
+    ).toEqual(NOT_ADMIN);
+    expect(
+      refusal(() => access.requirePlatformAdmin(viewer(student.id)))
+    ).toEqual(NOT_ADMIN);
   });
 
   it("refuses a signed-out Viewer, or an id with no user, with 401", () => {
@@ -422,25 +431,27 @@ describe("requirePlatformAdmin", () => {
   });
 });
 
-describe("requireInstructorOrAdmin", () => {
-  it("lets an Instructor in, who is not an admin", () => {
-    expect(access.requireInstructorOrAdmin(viewer(instructor.id))).toEqual({
+describe("requireInstructorOrPlatformAdmin", () => {
+  it("lets an Instructor in, who is not a Platform Admin", () => {
+    expect(
+      access.requireInstructorOrPlatformAdmin(viewer(instructor.id))
+    ).toEqual({
       userId: instructor.id,
-      isAdmin: false,
+      isPlatformAdmin: false,
     });
   });
 
   it("lets a Platform Admin in", () => {
     const admin = addUser("Pat Admin", UserRole.Admin);
-    expect(access.requireInstructorOrAdmin(viewer(admin.id))).toEqual({
+    expect(access.requireInstructorOrPlatformAdmin(viewer(admin.id))).toEqual({
       userId: admin.id,
-      isAdmin: true,
+      isPlatformAdmin: true,
     });
   });
 
   it("refuses a Student with 403", () => {
     expect(
-      refusal(() => access.requireInstructorOrAdmin(viewer(student.id)))
+      refusal(() => access.requireInstructorOrPlatformAdmin(viewer(student.id)))
     ).toEqual({
       status: 403,
       message: "Only Instructors and Platform Admins can do that.",
@@ -448,9 +459,9 @@ describe("requireInstructorOrAdmin", () => {
   });
 
   it("refuses a signed-out Viewer with 401", () => {
-    expect(refusal(() => access.requireInstructorOrAdmin(viewer(null)))).toEqual(
-      SIGNED_OUT
-    );
+    expect(
+      refusal(() => access.requireInstructorOrPlatformAdmin(viewer(null)))
+    ).toEqual(SIGNED_OUT);
   });
 });
 

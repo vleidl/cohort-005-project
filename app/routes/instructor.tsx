@@ -68,7 +68,7 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { userId } = courseAccess.requireInstructorOrAdmin(
+  const { userId } = courseAccess.requireInstructorOrPlatformAdmin(
     await getViewer(request)
   );
 
