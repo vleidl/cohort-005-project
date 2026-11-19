@@ -1,11 +1,11 @@
 import { Link } from "react-router";
 import type { Route } from "./+types/courses.$slug.$moduleId";
-import { getCurrentUserId } from "~/lib/session";
 import { db } from "~/db";
+import { courseAccess } from "~/modules/course-access/index.server";
+import { getViewer } from "~/modules/viewer/index.server";
 import {
   categories,
   courses,
-  enrollments,
   lessonProgress,
   lessons,
   modules,
@@ -111,18 +111,6 @@ function getModuleWithLessons(id: number) {
   return { ...mod, lessons: moduleLessons };
 }
 
-function isUserEnrolled(userId: number, courseId: number) {
-  const existing = db
-    .select()
-    .from(enrollments)
-    .where(
-      and(eq(enrollments.userId, userId), eq(enrollments.courseId, courseId))
-    )
-    .get();
-
-  return !!existing;
-}
-
 function getLessonProgressForCourse(userId: number, courseId: number) {
   const courseModules = db
     .select({ id: modules.id })
@@ -186,22 +174,19 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     throw data("Module not found in this course", { status: 404 });
   }
 
-  const currentUserId = await getCurrentUserId(request);
+  const viewer = await getViewer(request);
+  // PPP doesn't limit the module's lesson list: a PPP-blocked Student counts.
+  const enrolled = courseAccess.isEnrolled(viewer, course.id);
 
-  let enrolled = false;
   let lessonProgressMap: Record<number, string> = {};
 
-  if (currentUserId) {
-    enrolled = isUserEnrolled(currentUserId, course.id);
-
-    if (enrolled) {
-      const progressRecords = getLessonProgressForCourse(
-        currentUserId,
-        course.id
-      );
-      for (const record of progressRecords) {
-        lessonProgressMap[record.lessonId] = record.status;
-      }
+  if (enrolled && viewer.userId !== null) {
+    const progressRecords = getLessonProgressForCourse(
+      viewer.userId,
+      course.id
+    );
+    for (const record of progressRecords) {
+      lessonProgressMap[record.lessonId] = record.status;
     }
   }
 

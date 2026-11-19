@@ -92,7 +92,18 @@ export function decide(
   return { kind: "allowed", course, userId, staff, enrolled };
 }
 
-export type SignedInUser = { userId: number; role: UserRole };
+/**
+ * Has the Viewer an Enrollment, ignoring PPP? A PPP-blocked Student counts;
+ * staff count only with an Enrollment of their own.
+ */
+export function isEnrolled(decision: CourseAccessDecision): boolean {
+  return (
+    decision.kind === "ppp-blocked" ||
+    (decision.kind === "allowed" && decision.enrolled)
+  );
+}
+
+export type SignedInUser ={ userId: number; role: UserRole };
 
 /**
  * Who the Viewer is on the platform, independent of any course: their user id

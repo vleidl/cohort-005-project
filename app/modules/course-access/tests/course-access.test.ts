@@ -482,3 +482,96 @@ describe("requireInstructor", () => {
     );
   });
 });
+
+describe("isEnrolled", () => {
+  it("counts a Student with an Enrollment", () => {
+    enroll(student.id);
+    expect(access.isEnrolled(viewer(student.id), course.id)).toBe(true);
+  });
+
+  it("still counts a PPP-blocked Student as enrolled", () => {
+    db.update(schema.courses)
+      .set({ price: 10000, pppEnabled: true })
+      .where(eq(schema.courses.id, course.id))
+      .run();
+    buyAndEnroll(student.id, "IN");
+    expect(access.decide(viewer(student.id, "US"), course.id).kind).toBe(
+      "ppp-blocked"
+    );
+    expect(access.isEnrolled(viewer(student.id, "US"), course.id)).toBe(true);
+  });
+
+  it("does not count a Student with no Enrollment, or a signed-out Viewer", () => {
+    expect(access.isEnrolled(viewer(student.id), course.id)).toBe(false);
+    expect(access.isEnrolled(viewer(null), course.id)).toBe(false);
+  });
+
+  it("does not count staff without an Enrollment, but does with one", () => {
+    expect(access.isEnrolled(viewer(instructor.id), course.id)).toBe(false);
+    enroll(instructor.id);
+    expect(access.isEnrolled(viewer(instructor.id), course.id)).toBe(true);
+  });
+
+  it("is false for a course that doesn't exist", () => {
+    expect(access.isEnrolled(viewer(student.id), 9999)).toBe(false);
+  });
+});
+
+describe("requireSignedIn", () => {
+  it("returns the signed-in user's id, whatever their role", () => {
+    expect(access.requireSignedIn(viewer(student.id))).toEqual({
+      userId: student.id,
+    });
+    expect(access.requireSignedIn(viewer(instructor.id))).toEqual({
+      userId: instructor.id,
+    });
+  });
+
+  it("refuses a signed-out Viewer, or an id with no user, with 401", () => {
+    expect(refusal(() => access.requireSignedIn(viewer(null)))).toEqual(
+      SIGNED_OUT
+    );
+    expect(refusal(() => access.requireSignedIn(viewer(9999)))).toEqual(
+      SIGNED_OUT
+    );
+  });
+});
+
+describe("requireEnrollment", () => {
+  const NOT_ENROLLED = {
+    status: 403,
+    message: "You must be enrolled in this course.",
+  };
+
+  it("lets a PPP-blocked Student in and returns the course", () => {
+    db.update(schema.courses)
+      .set({ price: 10000, pppEnabled: true })
+      .where(eq(schema.courses.id, course.id))
+      .run();
+    buyAndEnroll(student.id, "IN");
+    expect(
+      access.requireEnrollment(viewer(student.id, "US"), course.id)
+    ).toMatchObject({ course: { id: course.id }, userId: student.id });
+  });
+
+  it("refuses a Student with no Enrollment, and staff without one, with 403", () => {
+    expect(
+      refusal(() => access.requireEnrollment(viewer(student.id), course.id))
+    ).toEqual(NOT_ENROLLED);
+    expect(
+      refusal(() => access.requireEnrollment(viewer(instructor.id), course.id))
+    ).toEqual(NOT_ENROLLED);
+  });
+
+  it("refuses a signed-out Viewer with 401", () => {
+    expect(
+      refusal(() => access.requireEnrollment(viewer(null), course.id))
+    ).toEqual(SIGNED_OUT);
+  });
+
+  it("refuses a course that doesn't exist with 404", () => {
+    expect(
+      refusal(() => access.requireEnrollment(viewer(student.id), 9999))
+    ).toEqual({ status: 404, message: "Course not found." });
+  });
+});

@@ -41,6 +41,32 @@ export function contentGrantOrThrow(
   }
 }
 
+export type EnrollmentGrant = { course: Course; userId: number };
+
+/**
+ * Has an Enrollment, ignoring PPP: rating the course. Throws 404, 401, or 403
+ * for anyone without an Enrollment, staff included.
+ */
+export function enrollmentGrantOrThrow(
+  decision: CourseAccessDecision
+): EnrollmentGrant {
+  switch (decision.kind) {
+    case "no-such-course":
+      throw data(NO_SUCH_COURSE_MESSAGE, { status: 404 });
+    case "signed-out":
+      throw data(SIGNED_OUT_MESSAGE, { status: 401 });
+    case "not-enrolled":
+      throw data(NOT_ENROLLED_MESSAGE, { status: 403 });
+    case "ppp-blocked":
+      return { course: decision.course, userId: decision.userId };
+    case "allowed":
+      if (decision.enrolled) {
+        return { course: decision.course, userId: decision.userId };
+      }
+      throw data(NOT_ENROLLED_MESSAGE, { status: 403 });
+  }
+}
+
 const NOT_STAFF_MESSAGE =
   "Only this course's Instructor or a Platform Admin can do that.";
 
@@ -75,6 +101,13 @@ const NOT_INSTRUCTOR_MESSAGE = "Only Instructors can do that.";
 function signedInOrThrow(user: SignedInUser | null): SignedInUser {
   if (!user) throw data(SIGNED_OUT_MESSAGE, { status: 401 });
   return user;
+}
+
+/** Anyone signed in: pages about the Viewer's own things (saved lessons). */
+export function signedInUserIdOrThrow(user: SignedInUser | null): {
+  userId: number;
+} {
+  return { userId: signedInOrThrow(user).userId };
 }
 
 /** Platform Admins only: the admin pages. */
