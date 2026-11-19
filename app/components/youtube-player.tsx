@@ -10,6 +10,8 @@ declare global {
 type YouTubePlayerProps = {
   videoUrl: string;
   lessonId: number;
+  /** The course the lesson is in; watch tracking checks Course Access to it. */
+  courseId: number;
   title: string;
   startPosition: number;
   durationMinutes: number | null;
@@ -65,6 +67,7 @@ function loadYouTubeAPI(): Promise<void> {
 export function YouTubePlayer({
   videoUrl,
   lessonId,
+  courseId,
   title,
   startPosition,
   durationMinutes,
@@ -89,12 +92,17 @@ export function YouTubePlayer({
       fetch("/api/video-tracking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lessonId, eventType, positionSeconds }),
+        body: JSON.stringify({
+          courseId,
+          lessonId,
+          eventType,
+          positionSeconds,
+        }),
       }).catch(() => {
         // Silently fail — tracking is best-effort
       });
     },
-    [lessonId, trackingEnabled]
+    [courseId, lessonId, trackingEnabled]
   );
 
   const updateProgress = useCallback(() => {
