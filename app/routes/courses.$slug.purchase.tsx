@@ -32,11 +32,9 @@ import { formatDuration, formatPrice } from "~/lib/utils";
 import { resolveCountry } from "~/lib/country.server";
 import { calculatePppPrice, getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { parseFormData, parseParams } from "~/lib/validation";
-import {
-  buyCourse,
-  buyTeamLicence,
-  isEnrolled,
-} from "~/lib/enrollments.server";
+import { buyCourse, buyTeamLicence } from "~/lib/enrollments.server";
+import { getViewer } from "~/modules/viewer/index.server";
+import { courseAccess } from "~/modules/course-access/index.server";
 import { defaultNotifications } from "~/lib/notifications.server";
 
 function getCourseBySlug(slug: string) {
@@ -160,8 +158,8 @@ export async function loader({ params, request, url }: Route.LoaderArgs) {
     throw data("Course not found.", { status: 404 });
   }
 
-  const currentUserId = await getCurrentUserId(request);
-  if (!currentUserId) {
+  const viewer = await getViewer(request);
+  if (viewer.userId === null) {
     throw redirect(
       `/signup?redirectTo=${encodeURIComponent(`/courses/${slug}/purchase`)}`
     );
@@ -169,7 +167,7 @@ export async function loader({ params, request, url }: Route.LoaderArgs) {
 
   const mode = url.searchParams.get("mode");
 
-  const enrolled = isEnrolled(db, currentUserId, course.id);
+  const enrolled = courseAccess.isEnrolled(viewer, course.id);
 
   if (enrolled && mode !== "team") {
     throw redirect(`/courses/${slug}?already_enrolled=1`);
@@ -189,7 +187,7 @@ export async function loader({ params, request, url }: Route.LoaderArgs) {
     0
   );
 
-  const country = await resolveCountry(request);
+  const { country } = viewer;
   const pppPrice = courseWithDetails.pppEnabled
     ? calculatePppPrice(courseWithDetails.price, country)
     : courseWithDetails.price;
