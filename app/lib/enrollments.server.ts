@@ -8,7 +8,8 @@ import {
   type Notifications,
 } from "~/lib/notifications.server";
 
-// docs/adr/0004 explains why an Enrollment is not tied to a Purchase.
+// docs/adr/0013: every Enrollment records the Purchase that granted it, and
+// the Seat too when it came from a Claimed Seat.
 
 export type Db = BetterSQLite3Database<typeof schema>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -36,51 +37,36 @@ export type EnrollResult =
   { ok: true; enrollment: Enrollment } | { ok: false; error: string };
 
 /**
- * Gives the Student an Enrollment, then sends the new Enrollment Notification
- * to the course's Instructor. A Notification failure is logged and never fails
- * the Enrollment.
+ * What granted an Enrollment: the Student's own Individual Purchase, or a
+ * Claimed Seat together with its Team Licence's Purchase.
  */
-export async function enrollStudent(
-  db: Db,
-  studentId: number,
-  courseId: number,
-  now: Date,
-  notifications: Notifications
-): Promise<EnrollResult> {
-  const result = enrollStudentInTransaction(db, studentId, courseId, now);
-  if (result.ok) {
-    await notifyInstructorOfEnrollment(db, result.enrollment, notifications);
-  }
-  return result;
-}
+export type EnrollmentGrant = { purchaseId: number; seatId?: number };
 
 /**
- * The write half of `enrollStudent`, for callers that enrol inside their own
- * transaction. Once that transaction commits, they must call
+ * Gives the Student an Enrollment granted by `grant`, inside the caller's
+ * transaction. Once that transaction commits, the caller must call
  * `notifyInstructorOfEnrollment` with the new Enrollment.
  */
 export function enrollStudentInTransaction(
   db: Queryable,
   studentId: number,
   courseId: number,
+  grant: EnrollmentGrant,
   now: Date
 ): EnrollResult {
   if (isEnrolled(db, studentId, courseId)) {
     return { ok: false, error: "You are already enrolled in this course" };
   }
 
-  const course = db
-    .select({ id: courses.id })
-    .from(courses)
-    .where(eq(courses.id, courseId))
-    .get();
-  if (!course) {
-    return { ok: false, error: "Course not found" };
-  }
-
   const enrollment = db
     .insert(enrollments)
-    .values({ userId: studentId, courseId, enrolledAt: now.toISOString() })
+    .values({
+      userId: studentId,
+      courseId,
+      purchaseId: grant.purchaseId,
+      seatId: grant.seatId ?? null,
+      enrolledAt: now.toISOString(),
+    })
     .returning()
     .get();
 
@@ -93,8 +79,9 @@ export type BuyCourseResult =
 
 /**
  * Buys a course for the Student: creates their Individual Purchase and its
- * Enrollment in one transaction, or neither. Refused if the Student is already
- * enrolled. Once committed, the new Enrollment Notification is sent.
+ * Enrollment, linked to it, in one transaction, or neither. Refused if the
+ * Student is already enrolled. Once committed, the new Enrollment
+ * Notification is sent.
  */
 export async function buyCourse(
   db: Db,
@@ -112,6 +99,13 @@ export async function buyCourse(
     if (isEnrolled(tx, studentId, courseId)) {
       return { ok: false, error: "You are already enrolled in this course" };
     }
+    const course = tx
+      .select({ id: courses.id })
+      .from(courses)
+      .where(eq(courses.id, courseId))
+      .get();
+    if (!course) return { ok: false, error: "Course not found" };
+
     const created = tx
       .insert(purchases)
       .values({
@@ -123,7 +117,13 @@ export async function buyCourse(
       })
       .returning()
       .get();
-    const enrolled = enrollStudentInTransaction(tx, studentId, courseId, now);
+    const enrolled = enrollStudentInTransaction(
+      tx,
+      studentId,
+      courseId,
+      { purchaseId: created.id },
+      now
+    );
     // Throwing rolls the Purchase back: never a Purchase without its Enrollment.
     if (!enrolled.ok) throw new Error(enrolled.error);
     return { ok: true, purchase: created, enrollment: enrolled.enrollment };
