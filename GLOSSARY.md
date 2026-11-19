@@ -33,8 +33,12 @@ A Student's place on a course, which lets them take it. A Student has at most on
 _Avoid_: Place on a course, Access
 
 **Course Access**:
-What a Viewer may do on a course: read its content, or act as its staff. Separate from Enrollment: staff have Course Access without one, and an enrolled Student outside their Purchase's country may not read the content.
-_Avoid_: Permissions, Entitlement
+What a Viewer may do on a course: read its content, or act for it as its Instructor or a Platform Admin would. Separate from Enrollment: the course's Instructor and every Platform Admin have Course Access without one, and a Country Lock can stop an enrolled Student reading the content.
+_Avoid_: Permissions, Entitlement, Staff
+
+**Country Lock**:
+The rule that a Student whose Enrollment came from a Purchase at a Purchasing-Power Price may read the course's content only from that Purchase's country. They stay enrolled wherever they are; the course's Instructor and Platform Admins are never locked.
+_Avoid_: PPP-blocked, PPP check, Geo-block
 
 **Lapsed**:
 A Student who has lost their Enrollment on a course but still has progress on it.
@@ -58,6 +62,10 @@ _Avoid_: Reply (on its own), Answer
 **Purchase**:
 A single payment for a course. It is either an Individual Purchase or a Team Licence.
 _Avoid_: Order, Transaction
+
+**Purchasing-Power Price**:
+A course price lowered to match what money is worth in the buyer's country, fixed for the country the Purchase was made from.
+_Avoid_: PPP discount, PPP price, Regional price
 
 **Individual Purchase**:
 A Purchase a Student makes for themselves. It gives the buyer an Enrollment.
