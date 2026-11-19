@@ -1,16 +1,10 @@
 import { Link, redirect } from "react-router";
 import type { Route } from "./+types/courses.$slug.welcome";
 import { db } from "~/db";
-import {
-  courses,
-  categories,
-  users,
-  modules,
-  lessons,
-  enrollments,
-} from "~/db/schema";
-import { eq, and, or } from "drizzle-orm";
-import { getCurrentUserId } from "~/lib/session";
+import { courses, categories, users, modules, lessons } from "~/db/schema";
+import { eq, or } from "drizzle-orm";
+import { courseAccess } from "~/modules/course-access/index.server";
+import { getViewer } from "~/modules/viewer/index.server";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { PartyPopper, MessageCircle, PlayCircle } from "lucide-react";
@@ -77,17 +71,6 @@ function getCourseWithDetails(id: number) {
   };
 }
 
-function isUserEnrolled(userId: number, courseId: number) {
-  const enrollment = db
-    .select()
-    .from(enrollments)
-    .where(
-      and(eq(enrollments.userId, userId), eq(enrollments.courseId, courseId))
-    )
-    .get();
-  return !!enrollment;
-}
-
 export function meta({ loaderData }: Route.MetaArgs) {
   const title = loaderData?.course?.title ?? "Welcome";
   return [
@@ -104,12 +87,9 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     throw data("Course not found.", { status: 404 });
   }
 
-  const currentUserId = await getCurrentUserId(request);
-  if (!currentUserId) {
-    throw redirect(`/courses/${slug}`);
-  }
-
-  if (!isUserEnrolled(currentUserId, course.id)) {
+  // Signed-out and unenrolled Viewers go back to the course page. PPP doesn't
+  // keep a Student from the welcome page.
+  if (!courseAccess.isEnrolled(await getViewer(request), course.id)) {
     throw redirect(`/courses/${slug}`);
   }
 

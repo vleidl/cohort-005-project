@@ -3,15 +3,15 @@ import { Link, useFetcher, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { z } from "zod";
 import type { Route } from "./+types/courses.$slug";
-import { getCurrentUserId } from "~/lib/session";
 import { db } from "~/db";
+import { courseAccess } from "~/modules/course-access/index.server";
+import { getViewer } from "~/modules/viewer/index.server";
 import {
   courses,
   categories,
   users,
   modules,
   lessons,
-  enrollments,
   lessonProgress,
   courseRatings,
   LessonProgressStatus,
@@ -130,17 +130,6 @@ function getLessonCountForCourse(courseId: number) {
     .get();
 
   return count?.count ?? 0;
-}
-
-function isUserEnrolled(userId: number, courseId: number) {
-  const enrollment = db
-    .select()
-    .from(enrollments)
-    .where(
-      and(eq(enrollments.userId, userId), eq(enrollments.courseId, courseId))
-    )
-    .get();
-  return !!enrollment;
 }
 
 function getCourseLessonIds(courseId: number): number[] {
@@ -388,33 +377,32 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   }
 
   const lessonCount = getLessonCountForCourse(course.id);
-  const currentUserId = await getCurrentUserId(request);
+  const viewer = await getViewer(request);
+  const currentUserId = viewer.userId;
+  // PPP doesn't limit progress or the refund offer: a PPP-blocked Student
+  // counts as enrolled here.
+  const enrolled = courseAccess.isEnrolled(viewer, course.id);
 
-  let enrolled = false;
   let progress = 0;
   let lessonProgressMap: Record<number, string> = {};
   let nextLessonId: number | null = null;
   let refundOffer: RefundOffer | null = null;
 
-  if (currentUserId) {
-    enrolled = isUserEnrolled(currentUserId, course.id);
+  if (enrolled && currentUserId !== null) {
+    refundOffer = getRefundOffer(db, currentUserId, course.id, new Date());
 
-    if (enrolled) {
-      refundOffer = getRefundOffer(db, currentUserId, course.id, new Date());
+    progress = calculateProgress(currentUserId, course.id, false);
 
-      progress = calculateProgress(currentUserId, course.id, false);
-
-      const progressRecords = getLessonProgressForCourse(
-        currentUserId,
-        course.id
-      );
-      for (const record of progressRecords) {
-        lessonProgressMap[record.lessonId] = record.status;
-      }
-
-      const nextLesson = getNextIncompleteLesson(currentUserId, course.id);
-      nextLessonId = nextLesson?.id ?? null;
+    const progressRecords = getLessonProgressForCourse(
+      currentUserId,
+      course.id
+    );
+    for (const record of progressRecords) {
+      lessonProgressMap[record.lessonId] = record.status;
     }
+
+    const nextLesson = getNextIncompleteLesson(currentUserId, course.id);
+    nextLessonId = nextLesson?.id ?? null;
   }
 
   // Render sales copy from Markdown to HTML server-side
@@ -451,22 +439,16 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 // Enrollment is handled via the purchase confirmation page — this action only
 // records star ratings.
 export async function action({ params, request }: Route.ActionArgs) {
-  const currentUserId = await getCurrentUserId(request);
-
-  if (!currentUserId) {
-    throw data("You must be logged in to rate a course.", { status: 401 });
-  }
-
   const course = getCourseBySlug(params.slug);
   if (!course) {
     throw data("Course not found", { status: 404 });
   }
 
-  if (!isUserEnrolled(currentUserId, course.id)) {
-    throw data("You must be enrolled in this course to rate it.", {
-      status: 403,
-    });
-  }
+  // A PPP-blocked Student may still rate the course.
+  const { userId: currentUserId } = courseAccess.requireEnrollment(
+    await getViewer(request),
+    course.id
+  );
 
   const formData = await request.formData();
   const parsed = parseFormData(formData, ratingSchema);

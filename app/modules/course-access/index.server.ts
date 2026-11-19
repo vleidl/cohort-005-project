@@ -2,22 +2,26 @@ import { db } from "~/db";
 import type { Viewer } from "~/modules/viewer/index.server";
 import {
   decide,
+  isEnrolled,
   signedInUser,
   type CourseAccessDecision,
   type Db,
 } from "./lib/decide";
 import {
   contentGrantOrThrow,
+  enrollmentGrantOrThrow,
   instructorOrAdminOrThrow,
   instructorOrThrow,
   platformAdminOrThrow,
+  signedInUserIdOrThrow,
   staffGrantOrThrow,
   type ContentGrant,
+  type EnrollmentGrant,
   type StaffGrant,
 } from "./lib/guards";
 
 export type { Course, CourseAccessDecision } from "./lib/decide";
-export type { ContentGrant, StaffGrant } from "./lib/guards";
+export type { ContentGrant, EnrollmentGrant, StaffGrant } from "./lib/guards";
 
 /**
  * Course Access bound to a database: what a Viewer may do on a course. Read
@@ -43,6 +47,24 @@ export function createCourseAccess(database: Db) {
     },
 
     /**
+     * Has the Viewer an Enrollment in this course? PPP is ignored: a
+     * PPP-blocked Student counts. Use it for everything about an Enrollment
+     * except reading content: progress, the refund offer, the welcome page,
+     * the module's lesson list. Staff count only with their own Enrollment.
+     */
+    isEnrolled(viewer: Viewer, courseId: number): boolean {
+      return isEnrolled(decide(database, viewer, courseId));
+    },
+
+    /**
+     * Throws unless the Viewer has an Enrollment in this course, ignoring
+     * PPP: rating the course. Staff need an Enrollment of their own.
+     */
+    requireEnrollment(viewer: Viewer, courseId: number): EnrollmentGrant {
+      return enrollmentGrantOrThrow(decide(database, viewer, courseId));
+    },
+
+    /**
      * Throws unless the Viewer may read the course's content: lesson body,
      * video, quiz, comments, Bookmarks, Notes, progress and watch time.
      */
@@ -56,6 +78,14 @@ export function createCourseAccess(database: Db) {
      */
     requireStaff(viewer: Viewer, courseId: number): StaffGrant {
       return staffGrantOrThrow(decide(database, viewer, courseId));
+    },
+
+    /**
+     * Throws 401 unless someone is signed in (an id with no user behind it
+     * counts as signed out): pages about the Viewer's own things.
+     */
+    requireSignedIn(viewer: Viewer): { userId: number } {
+      return signedInUserIdOrThrow(signedInUser(database, viewer));
     },
 
     /** Throws unless the Viewer is a Platform Admin: the admin pages. */
