@@ -249,3 +249,149 @@ describe("requireContent", () => {
     ).toMatchObject({ course: { id: course.id }, userId: instructor.id, staff: true });
   });
 });
+
+const NOT_STAFF = {
+  status: 403,
+  message: "Only this course's Instructor or a Platform Admin can do that.",
+};
+const SIGNED_OUT = { status: 401, message: "Select a user from the DevUI panel." };
+
+describe("requireStaff", () => {
+  it("lets the owning Instructor in and returns the course", () => {
+    expect(access.requireStaff(viewer(instructor.id), course.id)).toMatchObject(
+      { course: { id: course.id, title: course.title }, userId: instructor.id }
+    );
+  });
+
+  it("lets a Platform Admin in on any course", () => {
+    const admin = addUser("Pat Admin", UserRole.Admin);
+    expect(access.requireStaff(viewer(admin.id), course.id)).toMatchObject({
+      course: { id: course.id },
+      userId: admin.id,
+    });
+  });
+
+  it("refuses another Instructor with 403", () => {
+    const other = addUser("Olive Other", UserRole.Instructor);
+    expect(
+      refusal(() => access.requireStaff(viewer(other.id), course.id))
+    ).toEqual(NOT_STAFF);
+  });
+
+  it("refuses a Student, even an enrolled one, with the same 403", () => {
+    expect(
+      refusal(() => access.requireStaff(viewer(student.id), course.id))
+    ).toEqual(NOT_STAFF);
+    enroll(student.id, course.id);
+    expect(
+      refusal(() => access.requireStaff(viewer(student.id), course.id))
+    ).toEqual(NOT_STAFF);
+  });
+
+  it("refuses a signed-out Viewer with 401", () => {
+    expect(
+      refusal(() => access.requireStaff(viewer(null), course.id))
+    ).toEqual(SIGNED_OUT);
+  });
+
+  it("refuses a course that doesn't exist with 404, not 403", () => {
+    const other = addUser("Olive Other", UserRole.Instructor);
+    expect(refusal(() => access.requireStaff(viewer(other.id), 9999))).toEqual({
+      status: 404,
+      message: "Course not found.",
+    });
+  });
+});
+
+describe("requirePlatformAdmin", () => {
+  const NOT_ADMIN = {
+    status: 403,
+    message: "Only Platform Admins can do that.",
+  };
+
+  it("lets a Platform Admin in", () => {
+    const admin = addUser("Pat Admin", UserRole.Admin);
+    expect(access.requirePlatformAdmin(viewer(admin.id))).toEqual({
+      userId: admin.id,
+    });
+  });
+
+  it("refuses an Instructor and a Student with 403", () => {
+    expect(refusal(() => access.requirePlatformAdmin(viewer(instructor.id)))).toEqual(
+      NOT_ADMIN
+    );
+    expect(refusal(() => access.requirePlatformAdmin(viewer(student.id)))).toEqual(
+      NOT_ADMIN
+    );
+  });
+
+  it("refuses a signed-out Viewer, or an id with no user, with 401", () => {
+    expect(refusal(() => access.requirePlatformAdmin(viewer(null)))).toEqual(
+      SIGNED_OUT
+    );
+    expect(refusal(() => access.requirePlatformAdmin(viewer(9999)))).toEqual(
+      SIGNED_OUT
+    );
+  });
+});
+
+describe("requireInstructorOrAdmin", () => {
+  it("lets an Instructor in, who is not an admin", () => {
+    expect(access.requireInstructorOrAdmin(viewer(instructor.id))).toEqual({
+      userId: instructor.id,
+      isAdmin: false,
+    });
+  });
+
+  it("lets a Platform Admin in", () => {
+    const admin = addUser("Pat Admin", UserRole.Admin);
+    expect(access.requireInstructorOrAdmin(viewer(admin.id))).toEqual({
+      userId: admin.id,
+      isAdmin: true,
+    });
+  });
+
+  it("refuses a Student with 403", () => {
+    expect(
+      refusal(() => access.requireInstructorOrAdmin(viewer(student.id)))
+    ).toEqual({
+      status: 403,
+      message: "Only Instructors and Platform Admins can do that.",
+    });
+  });
+
+  it("refuses a signed-out Viewer with 401", () => {
+    expect(refusal(() => access.requireInstructorOrAdmin(viewer(null)))).toEqual(
+      SIGNED_OUT
+    );
+  });
+});
+
+describe("requireInstructor", () => {
+  const NOT_INSTRUCTOR = {
+    status: 403,
+    message: "Only Instructors can do that.",
+  };
+
+  it("lets an Instructor in", () => {
+    expect(access.requireInstructor(viewer(instructor.id))).toEqual({
+      userId: instructor.id,
+    });
+  });
+
+  it("refuses a Platform Admin and a Student with 403", () => {
+    const admin = addUser("Pat Admin", UserRole.Admin);
+    expect(refusal(() => access.requireInstructor(viewer(admin.id)))).toEqual(
+      NOT_INSTRUCTOR
+    );
+    expect(refusal(() => access.requireInstructor(viewer(student.id)))).toEqual(
+      NOT_INSTRUCTOR
+    );
+  });
+
+  it("refuses a signed-out Viewer with 401", () => {
+    expect(refusal(() => access.requireInstructor(viewer(null)))).toEqual(
+      SIGNED_OUT
+    );
+  });
+});
