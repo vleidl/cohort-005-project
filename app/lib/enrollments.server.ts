@@ -1,7 +1,7 @@
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "~/db/schema";
 import { and, eq } from "drizzle-orm";
-import { courses, enrollments } from "~/db/schema";
+import { courses, enrollments, purchases } from "~/db/schema";
 import {
   sendSafely,
   findNotificationPerson,
@@ -15,6 +15,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Queryable = Db | Tx;
 
 type Enrollment = typeof enrollments.$inferSelect;
+type Purchase = typeof purchases.$inferSelect;
 
 /** Whether the Student has an Enrollment on the course right now. */
 export function isEnrolled(
@@ -84,6 +85,53 @@ export function enrollStudentInTransaction(
     .get();
 
   return { ok: true, enrollment };
+}
+
+export type BuyCourseResult =
+  | { ok: true; purchase: Purchase; enrollment: Enrollment }
+  | { ok: false; error: string };
+
+/**
+ * Buys a course for the Student: creates their Individual Purchase and its
+ * Enrollment in one transaction, or neither. Refused if the Student is already
+ * enrolled. Once committed, the new Enrollment Notification is sent.
+ */
+export async function buyCourse(
+  db: Db,
+  purchase: {
+    studentId: number;
+    courseId: number;
+    amountPaid: number;
+    country: string | null;
+    now: Date;
+  },
+  notifications: Notifications
+): Promise<BuyCourseResult> {
+  const { studentId, courseId, amountPaid, country, now } = purchase;
+  const result = db.transaction((tx): BuyCourseResult => {
+    if (isEnrolled(tx, studentId, courseId)) {
+      return { ok: false, error: "You are already enrolled in this course" };
+    }
+    const created = tx
+      .insert(purchases)
+      .values({
+        userId: studentId,
+        courseId,
+        amountPaid,
+        country,
+        createdAt: now.toISOString(),
+      })
+      .returning()
+      .get();
+    const enrolled = enrollStudentInTransaction(tx, studentId, courseId, now);
+    // Throwing rolls the Purchase back: never a Purchase without its Enrollment.
+    if (!enrolled.ok) throw new Error(enrolled.error);
+    return { ok: true, purchase: created, enrollment: enrolled.enrollment };
+  });
+  if (result.ok) {
+    await notifyInstructorOfEnrollment(db, result.enrollment, notifications);
+  }
+  return result;
 }
 
 /**
