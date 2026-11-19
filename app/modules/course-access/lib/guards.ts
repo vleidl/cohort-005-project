@@ -1,6 +1,7 @@
 import { data } from "react-router";
 import { countryName } from "~/lib/ppp";
-import type { Course, CourseAccessDecision } from "./decide";
+import { UserRole } from "~/db/schema";
+import type { Course, CourseAccessDecision, SignedInUser } from "./decide";
 
 // The module owns every refusal message, so routes word them the same way.
 export const SIGNED_OUT_MESSAGE = "Select a user from the DevUI panel.";
@@ -38,4 +39,75 @@ export function contentGrantOrThrow(
       return { course, userId, staff, enrolled };
     }
   }
+}
+
+const NOT_STAFF_MESSAGE =
+  "Only this course's Instructor or a Platform Admin can do that.";
+
+export type StaffGrant = { course: Course; userId: number };
+
+/**
+ * Staff of a course: its owning Instructor or a Platform Admin. Throws 404,
+ * 401, or one 403 for everyone else, enrolled or not.
+ */
+export function staffGrantOrThrow(decision: CourseAccessDecision): StaffGrant {
+  switch (decision.kind) {
+    case "no-such-course":
+      throw data(NO_SUCH_COURSE_MESSAGE, { status: 404 });
+    case "signed-out":
+      throw data(SIGNED_OUT_MESSAGE, { status: 401 });
+    case "allowed":
+      if (decision.staff) {
+        return { course: decision.course, userId: decision.userId };
+      }
+      throw data(NOT_STAFF_MESSAGE, { status: 403 });
+    case "not-enrolled":
+    case "ppp-blocked":
+      throw data(NOT_STAFF_MESSAGE, { status: 403 });
+  }
+}
+
+const NOT_ADMIN_MESSAGE = "Only Platform Admins can do that.";
+const NOT_INSTRUCTOR_OR_ADMIN_MESSAGE =
+  "Only Instructors and Platform Admins can do that.";
+const NOT_INSTRUCTOR_MESSAGE = "Only Instructors can do that.";
+
+function signedInOrThrow(user: SignedInUser | null): SignedInUser {
+  if (!user) throw data(SIGNED_OUT_MESSAGE, { status: 401 });
+  return user;
+}
+
+/** Platform Admins only: the admin pages. */
+export function platformAdminOrThrow(user: SignedInUser | null): {
+  userId: number;
+} {
+  const { userId, role } = signedInOrThrow(user);
+  if (role !== UserRole.Admin) throw data(NOT_ADMIN_MESSAGE, { status: 403 });
+  return { userId };
+}
+
+/** Instructors and Platform Admins: pages spanning someone's courses. */
+export function instructorOrAdminOrThrow(user: SignedInUser | null): {
+  userId: number;
+  isAdmin: boolean;
+} {
+  const { userId, role } = signedInOrThrow(user);
+  if (role !== UserRole.Instructor && role !== UserRole.Admin) {
+    throw data(NOT_INSTRUCTOR_OR_ADMIN_MESSAGE, { status: 403 });
+  }
+  return { userId, isAdmin: role === UserRole.Admin };
+}
+
+/**
+ * Instructors only, not Platform Admins: creating a course, so an admin never
+ * ends up listed as a course's Instructor.
+ */
+export function instructorOrThrow(user: SignedInUser | null): {
+  userId: number;
+} {
+  const { userId, role } = signedInOrThrow(user);
+  if (role !== UserRole.Instructor) {
+    throw data(NOT_INSTRUCTOR_MESSAGE, { status: 403 });
+  }
+  return { userId };
 }
