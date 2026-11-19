@@ -24,7 +24,6 @@ import {
 } from "~/components/comment-thread";
 import { db } from "~/db";
 import {
-  categories,
   comments,
   courses,
   lessonProgress,
@@ -128,43 +127,20 @@ type ThreadComment = {
   replies: ThreadComment[];
 };
 
-function getCourseBySlug(slug: string) {
-  return db.select().from(courses).where(eq(courses.slug, slug)).get();
+function getCourseIdBySlug(slug: string) {
+  return db
+    .select({ id: courses.id })
+    .from(courses)
+    .where(eq(courses.slug, slug))
+    .get()?.id;
 }
 
-function getCourseWithDetails(id: number) {
-  const course = db
-    .select({
-      id: courses.id,
-      title: courses.title,
-      slug: courses.slug,
-      description: courses.description,
-      salesCopy: courses.salesCopy,
-      instructorId: courses.instructorId,
-      categoryId: courses.categoryId,
-      status: courses.status,
-      coverImageUrl: courses.coverImageUrl,
-      price: courses.price,
-      pppEnabled: courses.pppEnabled,
-      createdAt: courses.createdAt,
-      updatedAt: courses.updatedAt,
-      instructorName: users.name,
-      instructorAvatarUrl: users.avatarUrl,
-      instructorBio: users.bio,
-      categoryName: categories.name,
-    })
-    .from(courses)
-    .innerJoin(users, eq(courses.instructorId, users.id))
-    .innerJoin(categories, eq(courses.categoryId, categories.id))
-    .where(eq(courses.id, id))
-    .get();
-
-  if (!course) return null;
-
+/** The course's modules in order, each with its lessons in order. */
+function getCurriculum(courseId: number) {
   const courseModules = db
     .select()
     .from(modules)
-    .where(eq(modules.courseId, id))
+    .where(eq(modules.courseId, courseId))
     .orderBy(modules.position)
     .all();
 
@@ -180,13 +156,10 @@ function getCourseWithDetails(id: number) {
           .all()
       : [];
 
-  return {
-    ...course,
-    modules: courseModules.map((mod) => ({
-      ...mod,
-      lessons: courseLessons.filter((l) => l.moduleId === mod.id),
-    })),
-  };
+  return courseModules.map((mod) => ({
+    ...mod,
+    lessons: courseLessons.filter((l) => l.moduleId === mod.id),
+  }));
 }
 
 function getLessonById(id: number) {
@@ -619,15 +592,15 @@ type FlatLesson = {
   moduleTitle: string;
 };
 
-function flattenCourseLessons(course: {
-  modules: Array<{
+function flattenCourseLessons(
+  curriculum: Array<{
     id: number;
     title: string;
     lessons: Array<{ id: number; title: string; moduleId: number }>;
-  }>;
-}): FlatLesson[] {
+  }>
+): FlatLesson[] {
   const flat: FlatLesson[] = [];
-  for (const mod of course.modules) {
+  for (const mod of curriculum) {
     for (const lesson of mod.lessons) {
       flat.push({
         id: lesson.id,
@@ -770,48 +743,41 @@ async function getLessonContent(
 export async function loader({ params, request }: Route.LoaderArgs) {
   const { slug, lessonId } = parseParams(params, lessonParamsSchema);
 
-  const courseBySlug = getCourseBySlug(slug);
-  if (!courseBySlug) {
+  const courseId = getCourseIdBySlug(slug);
+  const decision =
+    courseId === undefined
+      ? undefined
+      : courseAccess.decide(await getViewer(request), courseId);
+  if (!decision || decision.kind === "no-such-course") {
     throw data("Course not found.", { status: 404 });
   }
-
-  const decision = courseAccess.decide(
-    await getViewer(request),
-    courseBySlug.id
-  );
-  if (decision.kind === "no-such-course") {
-    throw data("Course not found.", { status: 404 });
-  }
-
-  const courseWithDetails = getCourseWithDetails(decision.course.id);
-  if (!courseWithDetails) {
-    throw data("Course not found.", { status: 404 });
-  }
+  const { course } = decision;
+  const curriculum = getCurriculum(course.id);
 
   const lesson = getLessonById(lessonId);
   const mod = lesson ? getModuleById(lesson.moduleId) : undefined;
-  if (!lesson || !mod || mod.courseId !== decision.course.id) {
+  if (!lesson || !mod || mod.courseId !== course.id) {
     throw data("Lesson not found in this course", { status: 404 });
   }
 
   const access = await lessonAccessFrom(decision, lesson);
 
   // Build prev/next navigation
-  const allLessons = flattenCourseLessons(courseWithDetails);
+  const allLessons = flattenCourseLessons(curriculum);
   const currentIndex = allLessons.findIndex((l) => l.id === lessonId);
   const prevLesson = currentIndex > 0 ? allLessons[currentIndex - 1] : null;
   const nextLesson =
     currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null;
 
-  const instructor = getUserById(decision.course.instructorId);
+  const instructor = getUserById(course.instructorId);
 
   return {
     course: {
-      id: courseWithDetails.id,
-      title: courseWithDetails.title,
-      slug: courseWithDetails.slug,
+      id: course.id,
+      title: course.title,
+      slug: course.slug,
     },
-    curriculum: courseWithDetails.modules.map((m) => ({
+    curriculum: curriculum.map((m) => ({
       id: m.id,
       title: m.title,
       lessons: m.lessons.map((l) => ({
@@ -840,17 +806,14 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 export async function action({ params, request }: Route.ActionArgs) {
   const { slug, lessonId } = parseParams(params, lessonParamsSchema);
 
-  const course = getCourseBySlug(slug);
-  if (!course) {
+  const courseId = getCourseIdBySlug(slug);
+  if (courseId === undefined) {
     throw data("Course not found.", { status: 404 });
   }
 
   // Every intent below acts on the lesson's content, so every one needs
   // Course Access to it. Loader guards don't protect actions.
-  const grant = courseAccess.requireContent(
-    await getViewer(request),
-    course.id
-  );
+  const grant = courseAccess.requireContent(await getViewer(request), courseId);
   const currentUserId = grant.userId;
   requireLessonInCourse(lessonId, grant.course.id);
 
@@ -933,7 +896,12 @@ export async function action({ params, request }: Route.ActionArgs) {
 
   if (intent === "toggle-bookmark" || intent === "save-note") {
     if (intent === "toggle-bookmark") {
-      const bookmarked = toggleBookmark(db, currentUserId, lessonId, new Date());
+      const bookmarked = toggleBookmark(
+        db,
+        currentUserId,
+        lessonId,
+        new Date()
+      );
       return { ok: true, bookmarked };
     }
 
@@ -1168,8 +1136,8 @@ function Paywall({
           <h2 className="mb-3 text-xl font-semibold">Access Restricted</h2>
           <p className="mb-4 text-muted-foreground">
             You purchased this course with a Purchasing Power Parity discount
-            while in <strong>{countryName(access.purchaseCountry)}</strong>,
-            but you're currently accessing from{" "}
+            while in <strong>{countryName(access.purchaseCountry)}</strong>, but
+            you're currently accessing from{" "}
             <strong>{countryName(access.currentCountry)}</strong>.
           </p>
           <p className="mb-6 text-sm text-muted-foreground">
@@ -1239,7 +1207,6 @@ function LessonContent({
   const isCompleted =
     content.lessonStatus === LessonProgressStatus.Completed || justCompleted;
 
-  // Navigate to next lesson after marking complete
   useEffect(() => {
     if (justCompleted && nextLesson) {
       navigate(`/courses/${course.slug}/lessons/${nextLesson.id}`);
@@ -1396,11 +1363,7 @@ function BookmarkToggle({ bookmarked }: { bookmarked: boolean }) {
   );
 }
 
-function LessonNote({
-  note,
-}: {
-  note: Content["note"];
-}) {
+function LessonNote({ note }: { note: Content["note"] }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const isSaving = fetcher.state !== "idle";
   const error = fetcher.data?.error;
