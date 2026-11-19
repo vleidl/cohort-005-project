@@ -329,7 +329,10 @@ export async function action({ params, request }: Route.ActionArgs) {
       await defaultNotifications()
     );
     if (!bought.ok) {
-      throw redirect(`/courses/${slug}`);
+      if (bought.reason === "no-such-course") {
+        throw data("Course not found.", { status: 404 });
+      }
+      throw redirect(`/courses/${slug}?already_enrolled=1`);
     }
     throw redirect(`/courses/${slug}/welcome`);
   }

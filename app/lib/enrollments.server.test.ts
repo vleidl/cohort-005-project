@@ -89,6 +89,7 @@ describe("buying a course for yourself", () => {
 
     expect(await buy()).toEqual({
       ok: false,
+      reason: "already-enrolled",
       error: "You are already enrolled in this course",
     });
     expect(purchasesOf(base.user.id)).toHaveLength(1);
@@ -97,6 +98,7 @@ describe("buying a course for yourself", () => {
   it("refuses a course that does not exist, and creates no Purchase", async () => {
     expect(await buy(9999)).toEqual({
       ok: false,
+      reason: "no-such-course",
       error: "Course not found",
     });
     expect(purchasesOf(base.user.id)).toEqual([]);

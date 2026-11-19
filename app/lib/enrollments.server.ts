@@ -33,8 +33,14 @@ export function isEnrolled(
     .get();
 }
 
+const ALREADY_ENROLLED = {
+  ok: false,
+  reason: "already-enrolled",
+  error: "You are already enrolled in this course",
+} as const;
+
 export type EnrollResult =
-  { ok: true; enrollment: Enrollment } | { ok: false; error: string };
+  { ok: true; enrollment: Enrollment } | typeof ALREADY_ENROLLED;
 
 /**
  * What granted an Enrollment: the Student's own Individual Purchase, or a
@@ -54,9 +60,7 @@ export function enrollStudentInTransaction(
   grant: EnrollmentGrant,
   now: Date
 ): EnrollResult {
-  if (isEnrolled(db, studentId, courseId)) {
-    return { ok: false, error: "You are already enrolled in this course" };
-  }
+  if (isEnrolled(db, studentId, courseId)) return ALREADY_ENROLLED;
 
   const enrollment = db
     .insert(enrollments)
@@ -75,59 +79,79 @@ export function enrollStudentInTransaction(
 
 export type BuyCourseResult =
   | { ok: true; purchase: Purchase; enrollment: Enrollment }
-  | { ok: false; error: string };
+  | typeof ALREADY_ENROLLED
+  | { ok: false; reason: "no-such-course"; error: string };
+
+/** What a Student asks for when buying a course for themselves. */
+export type IndividualPurchaseRequest = {
+  studentId: number;
+  courseId: number;
+  amountPaid: number;
+  country: string | null;
+  now: Date;
+};
+
+/** Carries a refusal out of the transaction, so the Purchase rolls back. */
+class Refused extends Error {
+  constructor(readonly refusal: typeof ALREADY_ENROLLED) {
+    super(refusal.error);
+  }
+}
 
 /**
  * Buys a course for the Student: creates their Individual Purchase and its
  * Enrollment, linked to it, in one transaction, or neither. Refused if the
- * Student is already enrolled. Once committed, the new Enrollment
- * Notification is sent.
+ * course doesn't exist or the Student is already enrolled. Once the
+ * transaction is done, the new Enrollment Notification is sent.
  */
 export async function buyCourse(
   db: Db,
-  purchase: {
-    studentId: number;
-    courseId: number;
-    amountPaid: number;
-    country: string | null;
-    now: Date;
-  },
+  request: IndividualPurchaseRequest,
   notifications: Notifications
 ): Promise<BuyCourseResult> {
-  const { studentId, courseId, amountPaid, country, now } = purchase;
-  const result = db.transaction((tx): BuyCourseResult => {
-    if (isEnrolled(tx, studentId, courseId)) {
-      return { ok: false, error: "You are already enrolled in this course" };
-    }
-    const course = tx
-      .select({ id: courses.id })
-      .from(courses)
-      .where(eq(courses.id, courseId))
-      .get();
-    if (!course) return { ok: false, error: "Course not found" };
+  const { studentId, courseId, amountPaid, country, now } = request;
+  let result: BuyCourseResult;
+  try {
+    result = db.transaction((tx): BuyCourseResult => {
+      const course = tx
+        .select({ id: courses.id })
+        .from(courses)
+        .where(eq(courses.id, courseId))
+        .get();
+      if (!course) {
+        return {
+          ok: false,
+          reason: "no-such-course",
+          error: "Course not found",
+        };
+      }
 
-    const created = tx
-      .insert(purchases)
-      .values({
-        userId: studentId,
+      const created = tx
+        .insert(purchases)
+        .values({
+          userId: studentId,
+          courseId,
+          amountPaid,
+          country,
+          createdAt: now.toISOString(),
+        })
+        .returning()
+        .get();
+      const enrolled = enrollStudentInTransaction(
+        tx,
+        studentId,
         courseId,
-        amountPaid,
-        country,
-        createdAt: now.toISOString(),
-      })
-      .returning()
-      .get();
-    const enrolled = enrollStudentInTransaction(
-      tx,
-      studentId,
-      courseId,
-      { purchaseId: created.id },
-      now
-    );
-    // Throwing rolls the Purchase back: never a Purchase without its Enrollment.
-    if (!enrolled.ok) throw new Error(enrolled.error);
-    return { ok: true, purchase: created, enrollment: enrolled.enrollment };
-  });
+        { purchaseId: created.id },
+        now
+      );
+      // Never a Purchase without its Enrollment: throwing rolls it back.
+      if (!enrolled.ok) throw new Refused(enrolled);
+      return { ok: true, purchase: created, enrollment: enrolled.enrollment };
+    });
+  } catch (error) {
+    if (error instanceof Refused) return error.refusal;
+    throw error;
+  }
   if (result.ok) {
     await notifyInstructorOfEnrollment(db, result.enrollment, notifications);
   }
