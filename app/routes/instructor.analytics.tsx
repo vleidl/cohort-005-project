@@ -1,7 +1,8 @@
 import { Link, isRouteErrorResponse, useSearchParams } from "react-router";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import type { Route } from "./+types/instructor.analytics";
-import { requireInstructorOrAdmin } from "~/lib/access.server";
+import { courseAccess } from "~/modules/course-access/index.server";
+import { getViewer } from "~/modules/viewer/index.server";
 import {
   ANALYTICS_RANGES,
   PLATFORM_FEE_PERCENT,
@@ -64,8 +65,8 @@ export function meta() {
 }
 
 export async function loader({ request, url }: Route.LoaderArgs) {
-  const viewer = await requireInstructorOrAdmin(request);
-  return instructorAnalytics.get(viewer, url.searchParams, new Date());
+  const staff = courseAccess.requireInstructorOrAdmin(await getViewer(request));
+  return instructorAnalytics.get(staff, url.searchParams, new Date());
 }
 
 function MoneyCard({

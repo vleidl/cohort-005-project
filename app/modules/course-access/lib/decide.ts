@@ -92,6 +92,22 @@ export function decide(
   return { kind: "allowed", course, userId, staff, enrolled };
 }
 
+export type SignedInUser = { userId: number; role: UserRole };
+
+/**
+ * Who the Viewer is on the platform, independent of any course: their user id
+ * and role, or null when signed out (including an id with no user behind it).
+ */
+export function signedInUser(db: Db, viewer: Viewer): SignedInUser | null {
+  if (viewer.userId === null) return null;
+  const user = db
+    .select({ id: users.id, role: users.role })
+    .from(users)
+    .where(eq(users.id, viewer.userId))
+    .get();
+  return user ? { userId: user.id, role: user.role } : null;
+}
+
 /**
  * The country of the Purchase that granted the Student's Enrollment
  * (docs/adr/0013): their own Individual Purchase, or the Team Licence behind

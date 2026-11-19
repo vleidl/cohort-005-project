@@ -1,10 +1,23 @@
 import { db } from "~/db";
 import type { Viewer } from "~/modules/viewer/index.server";
-import { decide, type CourseAccessDecision, type Db } from "./lib/decide";
-import { contentGrantOrThrow, type ContentGrant } from "./lib/guards";
+import {
+  decide,
+  signedInUser,
+  type CourseAccessDecision,
+  type Db,
+} from "./lib/decide";
+import {
+  contentGrantOrThrow,
+  instructorOrAdminOrThrow,
+  instructorOrThrow,
+  platformAdminOrThrow,
+  staffGrantOrThrow,
+  type ContentGrant,
+  type StaffGrant,
+} from "./lib/guards";
 
 export type { Course, CourseAccessDecision } from "./lib/decide";
-export type { ContentGrant } from "./lib/guards";
+export type { ContentGrant, StaffGrant } from "./lib/guards";
 
 /**
  * Course Access bound to a database: what a Viewer may do on a course. Read
@@ -15,8 +28,8 @@ export type { ContentGrant } from "./lib/guards";
  * - `decide` answers with one typed decision and never throws on a denial.
  *   Use it when a denial still renders something (the lesson paywall).
  * - `require*` guards are built on it and throw the React Router `data()`
- *   response for a denial (401, 403, 404). On success they return the course,
- *   so routes don't load it again.
+ *   response for a denial (401, 403, 404). On success the course guards return
+ *   the course, so routes don't load it again. Every guard uses the same 401.
  */
 export function createCourseAccess(database: Db) {
   return {
@@ -35,6 +48,38 @@ export function createCourseAccess(database: Db) {
      */
     requireContent(viewer: Viewer, courseId: number): ContentGrant {
       return contentGrantOrThrow(decide(database, viewer, courseId));
+    },
+
+    /**
+     * Throws unless the Viewer is staff of the course: its owning Instructor
+     * or a Platform Admin. Use on every instructor page of a course.
+     */
+    requireStaff(viewer: Viewer, courseId: number): StaffGrant {
+      return staffGrantOrThrow(decide(database, viewer, courseId));
+    },
+
+    /** Throws unless the Viewer is a Platform Admin: the admin pages. */
+    requirePlatformAdmin(viewer: Viewer): { userId: number } {
+      return platformAdminOrThrow(signedInUser(database, viewer));
+    },
+
+    /**
+     * Throws unless the Viewer is an Instructor or a Platform Admin: the
+     * instructor dashboard, analytics and questions pages.
+     */
+    requireInstructorOrAdmin(viewer: Viewer): {
+      userId: number;
+      isAdmin: boolean;
+    } {
+      return instructorOrAdminOrThrow(signedInUser(database, viewer));
+    },
+
+    /**
+     * Throws unless the Viewer is an Instructor. Platform Admins are refused:
+     * creating a course makes the creator its Instructor.
+     */
+    requireInstructor(viewer: Viewer): { userId: number } {
+      return instructorOrThrow(signedInUser(database, viewer));
     },
   };
 }
