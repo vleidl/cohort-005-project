@@ -38,7 +38,7 @@ import { formatDuration, formatPrice } from "~/lib/utils";
 import { resolveCountry } from "~/lib/country.server";
 import { calculatePppPrice, getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
 import { parseFormData, parseParams } from "~/lib/validation";
-import { enrollStudent, isEnrolled } from "~/lib/enrollments.server";
+import { buyCourse, isEnrolled } from "~/lib/enrollments.server";
 import { defaultNotifications } from "~/lib/notifications.server";
 
 function getCourseBySlug(slug: string) {
@@ -317,19 +317,19 @@ export async function action({ params, request }: Route.ActionArgs) {
     : course.price;
 
   if (parsed.data.intent === "confirm-purchase") {
-    if (isEnrolled(db, currentUserId, course.id)) {
-      throw redirect(`/courses/${slug}`);
-    }
-    createPurchase(currentUserId, course.id, pppPrice, country);
-    const enrolled = await enrollStudent(
+    const bought = await buyCourse(
       db,
-      currentUserId,
-      course.id,
-      new Date(),
+      {
+        studentId: currentUserId,
+        courseId: course.id,
+        amountPaid: pppPrice,
+        country,
+        now: new Date(),
+      },
       await defaultNotifications()
     );
-    if (!enrolled.ok) {
-      throw data(enrolled.error, { status: 409 });
+    if (!bought.ok) {
+      throw redirect(`/courses/${slug}`);
     }
     throw redirect(`/courses/${slug}/welcome`);
   }
