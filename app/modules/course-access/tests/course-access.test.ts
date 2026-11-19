@@ -280,6 +280,45 @@ describe("decide", () => {
   });
 });
 
+describe("decideStaff", () => {
+  it("reports a course that doesn't exist", () => {
+    expect(access.decideStaff(viewer(instructor.id), 9999)).toEqual({
+      kind: "no-such-course",
+    });
+  });
+
+  it("reports a signed-out Viewer, with the course", () => {
+    expect(access.decideStaff(viewer(null), course.id)).toMatchObject({
+      kind: "signed-out",
+      course: { id: course.id },
+    });
+  });
+
+  it("allows the owning Instructor and a Platform Admin", () => {
+    const admin = addUser("Pat Admin", UserRole.Admin);
+    for (const id of [instructor.id, admin.id]) {
+      expect(access.decideStaff(viewer(id), course.id)).toMatchObject({
+        kind: "allowed",
+        userId: id,
+        course: { id: course.id },
+      });
+    }
+  });
+
+  it("reports anyone else as not staff, enrolled or not", () => {
+    const other = addUser("Olive Other", UserRole.Instructor);
+    expect(access.decideStaff(viewer(other.id), course.id)).toMatchObject({
+      kind: "not-staff",
+      userId: other.id,
+    });
+    enroll(student.id);
+    expect(access.decideStaff(viewer(student.id), course.id)).toMatchObject({
+      kind: "not-staff",
+      userId: student.id,
+    });
+  });
+});
+
 // A guard throws React Router's `data()` result; read its status and message.
 function refusal(run: () => unknown) {
   try {

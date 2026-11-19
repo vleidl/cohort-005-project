@@ -2,10 +2,12 @@ import { db } from "~/db";
 import type { Viewer } from "~/modules/viewer/index.server";
 import {
   decide,
+  decideStaff,
   isEnrolled,
   signedInUser,
   type CourseAccessDecision,
   type Db,
+  type StaffDecision,
 } from "./lib/decide";
 import {
   contentGrantOrThrow,
@@ -22,7 +24,7 @@ import {
   type StaffGrant,
 } from "./lib/guards";
 
-export type { Course, CourseAccessDecision } from "./lib/decide";
+export type { Course, CourseAccessDecision, StaffDecision } from "./lib/decide";
 export type {
   ContentGrant,
   CourseGrant,
@@ -38,9 +40,10 @@ export type {
  * against a test database.
  *
  * Two layers:
- * - `decide` answers with one typed decision and never throws on a denial.
- *   Use it when a denial still renders something (the lesson paywall).
- * - `require*` guards are built on it and throw the React Router `data()`
+ * - `decide` (content) and `decideStaff` (staff) answer with one typed
+ *   decision and never throw on a denial. Use them when a denial still
+ *   renders something (the lesson paywall).
+ * - `require*` guards are built on them and throw the React Router `data()`
  *   response for a denial (401, 403, 404). On success the course guards return
  *   the course, so routes don't load it again. Every guard uses the same 401.
  */
@@ -53,6 +56,14 @@ export function createCourseAccess(database: Db) {
      */
     decide(viewer: Viewer, courseId: number): CourseAccessDecision {
       return decide(database, viewer, courseId);
+    },
+
+    /**
+     * Is this Viewer staff of this course: its owning Instructor or a
+     * Platform Admin? Never throws on a denial; `requireStaff` is built on it.
+     */
+    decideStaff(viewer: Viewer, courseId: number): StaffDecision {
+      return decideStaff(database, viewer, courseId);
     },
 
     /**
@@ -86,7 +97,7 @@ export function createCourseAccess(database: Db) {
      * or a Platform Admin. Use on every instructor page of a course.
      */
     requireStaff(viewer: Viewer, courseId: number): StaffGrant {
-      return staffGrantOrThrow(decide(database, viewer, courseId));
+      return staffGrantOrThrow(decideStaff(database, viewer, courseId));
     },
 
     /**

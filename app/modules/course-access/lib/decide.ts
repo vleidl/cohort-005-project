@@ -103,6 +103,33 @@ export function decide(
 }
 
 /**
+ * Is the Viewer staff of one course? Enrollment and PPP play no part: an
+ * enrolled Student is `not-staff` like anyone else.
+ */
+export type StaffDecision =
+  | { kind: "no-such-course" }
+  | { kind: "signed-out"; course: Course }
+  | { kind: "not-staff"; course: Course; userId: number }
+  | { kind: "allowed"; course: Course; userId: number };
+
+export function decideStaff(
+  db: Db,
+  viewer: Viewer,
+  courseId: number
+): StaffDecision {
+  const course = findCourse(db, courseId);
+  if (!course) return { kind: "no-such-course" };
+
+  const user = signedInUser(db, viewer);
+  if (!user) return { kind: "signed-out", course };
+
+  const { userId } = user;
+  return isStaff(user, course)
+    ? { kind: "allowed", course, userId }
+    : { kind: "not-staff", course, userId };
+}
+
+/**
  * Has the Viewer an Enrollment, ignoring PPP? A PPP-blocked Student counts;
  * staff count only with an Enrollment of their own.
  */

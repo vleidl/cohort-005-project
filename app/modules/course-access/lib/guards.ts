@@ -1,7 +1,12 @@
 import { data } from "react-router";
 import { countryName } from "~/lib/ppp";
 import { UserRole } from "~/db/schema";
-import type { Course, CourseAccessDecision, SignedInUser } from "./decide";
+import type {
+  Course,
+  CourseAccessDecision,
+  SignedInUser,
+  StaffDecision,
+} from "./decide";
 
 // The module owns every refusal message, so routes word them the same way.
 export const SIGNED_OUT_MESSAGE = "Select a user from the DevUI panel.";
@@ -95,12 +100,12 @@ export function enrollmentGrantOrThrow(
  * Staff of a course: its owning Instructor or a Platform Admin. Throws 404,
  * 401, or one 403 for everyone else, enrolled or not.
  */
-export function staffGrantOrThrow(decision: CourseAccessDecision): StaffGrant {
+export function staffGrantOrThrow(decision: StaffDecision): StaffGrant {
   throwIfNoCourseOrSignedOut(decision);
-  if (decision.kind === "allowed" && decision.staff) {
-    return { course: decision.course, userId: decision.userId };
+  if (decision.kind === "not-staff") {
+    throw data(NOT_STAFF_MESSAGE, { status: 403 });
   }
-  throw data(NOT_STAFF_MESSAGE, { status: 403 });
+  return { course: decision.course, userId: decision.userId };
 }
 
 function signedInOrThrow(user: SignedInUser | null): SignedInUser {
