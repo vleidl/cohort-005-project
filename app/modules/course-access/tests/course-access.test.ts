@@ -485,7 +485,7 @@ describe("requireInstructor", () => {
 
 describe("isEnrolled", () => {
   it("counts a Student with an Enrollment", () => {
-    enroll(student.id, course.id);
+    enroll(student.id);
     expect(access.isEnrolled(viewer(student.id), course.id)).toBe(true);
   });
 
@@ -508,7 +508,7 @@ describe("isEnrolled", () => {
 
   it("does not count staff without an Enrollment, but does with one", () => {
     expect(access.isEnrolled(viewer(instructor.id), course.id)).toBe(false);
-    enroll(instructor.id, course.id);
+    enroll(instructor.id);
     expect(access.isEnrolled(viewer(instructor.id), course.id)).toBe(true);
   });
 
