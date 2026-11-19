@@ -369,7 +369,7 @@ describe("requireStaff", () => {
     expect(
       refusal(() => access.requireStaff(viewer(student.id), course.id))
     ).toEqual(NOT_STAFF);
-    enroll(student.id, course.id);
+    enroll(student.id);
     expect(
       refusal(() => access.requireStaff(viewer(student.id), course.id))
     ).toEqual(NOT_STAFF);
