@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react", "jsx-a11y", "import", "vitest"],
+  "jsPlugins": ["./oxlint-plugins/sql.ts"],
   "categories": {
     "correctness": "error"
   },
@@ -84,7 +85,10 @@
     ],
     "import/no-default-export": "error",
     "vitest/no-disabled-tests": "error",
-    "vitest/no-focused-tests": "error"
+    "vitest/no-focused-tests": "error",
+
+    // Repo-local rules in oxlint-plugins/.
+    "sql/no-dynamic-raw": "error"
   },
   "overrides": [
     {
