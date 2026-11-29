@@ -1,0 +1,979 @@
+{
+  "app/components/comment-thread.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    },
+    "id-denylist": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/course-image.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/dev-ui.tsx": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 2
+    },
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    },
+    "id-denylist": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/monaco-markdown-editor.tsx": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 12
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/notification-feed.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 4
+    },
+    "jsx-a11y/click-events-have-key-events": {
+      "count": 1
+    },
+    "jsx-a11y/no-static-element-interactions": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/sidebar.tsx": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 4
+    },
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "no-empty": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/star-rating.tsx": {
+    "jsx-a11y/no-static-element-interactions": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/ui/button.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/ui/chart.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "app/components/ui/label.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/ui/select.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/ui/switch.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/ui/tabs.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/components/youtube-player.tsx": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 1
+    },
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    },
+    "jsx-a11y/label-has-associated-control": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/db/index.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/db/schema.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/analytics.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/bookmarks.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/bookmarks.server.ts": {
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/comment-markdown.server.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/comment-markdown.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/comments.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/comments.server.ts": {
+    "max-params": {
+      "count": 4
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/country.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/enrollments.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/enrollments.server.ts": {
+    "max-params": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/enrollments.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/mailer.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/mailer.server.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 1
+    }
+  },
+  "app/lib/markdown.server.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notes.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notes.server.ts": {
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notification-feed.knock.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notification-feed.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notification-feed.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 1
+    }
+  },
+  "app/lib/notification-preferences.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notification-preferences.server.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notifications.knock.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notifications.knock.server.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/notifications.server.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 1
+    },
+    "no-console": {
+      "count": 4
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/ppp.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/ppp.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "app/lib/refunds.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/refunds.server.ts": {
+    "max-params": {
+      "count": 6
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/seat-claims.server.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/seat-claims.server.ts": {
+    "max-params": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/utils.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/lib/utils.ts": {
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/example/tests/example.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/instructor-analytics/index.server.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/instructor-analytics/lib/instructor-analytics.ts": {
+    "max-params": {
+      "count": 8
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/instructor-analytics/tests/instructor-analytics.test.ts": {
+    "max-params": {
+      "count": 4
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/permissions/course-permissions.server.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/permissions/lib/course-permissions.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "eqeqeq": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/permissions/lib/person.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/permissions/person.server.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/permissions/tests/course-permissions.test.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/modules/permissions/tests/person.test.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "id-denylist": {
+      "count": 12
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/root.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/admin.categories.tsx": {
+    "id-denylist": {
+      "count": 21
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/admin.courses.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/admin.refunds.tsx": {
+    "id-denylist": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/admin.users.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    },
+    "id-denylist": {
+      "count": 8
+    },
+    "max-params": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/api.logout.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/api.notification-feed-token.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/api.set-dev-country.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/api.switch-user.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/api.video-tracking.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/courses.$slug.$moduleId.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/courses.$slug.lessons.$lessonId.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 14
+    },
+    "@typescript-eslint/no-explicit-any": {
+      "count": 7
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "id-denylist": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 7
+    },
+    "no-console": {
+      "count": 3
+    },
+    "prefer-const": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/courses.$slug.purchase.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 3
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/courses.$slug.refund.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/courses.$slug.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 8
+    },
+    "react/no-array-index-key": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/courses.$slug.welcome.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/courses.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 7
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/dashboard.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 5
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/home.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    },
+    "no-empty": {
+      "count": 1
+    },
+    "no-empty-pattern": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.$courseId.lessons.$lessonId.quiz.tsx": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 3
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    },
+    "id-denylist": {
+      "count": 17
+    },
+    "max-params": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.$courseId.lessons.$lessonId.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "id-denylist": {
+      "count": 8
+    },
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.$courseId.modules.$moduleId.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.$courseId.students.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 4
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.$courseId.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 5
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 8
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 5
+    },
+    "id-denylist": {
+      "count": 47
+    },
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.analytics.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.new.tsx": {
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.questions.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 2
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/instructor.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "react/no-array-index-key": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/layout.app.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "@typescript-eslint/no-inferrable-types": {
+      "count": 1
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 5
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/login.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/redeem.$code.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/saved.tsx": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/settings.tsx": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/signup.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/routes/team.tsx": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 2
+    },
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "id-denylist": {
+      "count": 9
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "app/test/setup.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/agents.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/agents.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 11
+    },
+    "eqeqeq": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "request-logger/config.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/config.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 2
+    },
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "id-denylist": {
+      "count": 4
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/model-discovery.test.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/model-discovery.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 1
+    }
+  },
+  "request-logger/proxy.test.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    },
+    "id-denylist": {
+      "count": 3
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/proxy.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 3
+    },
+    "@typescript-eslint/naming-convention": {
+      "count": 6
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    },
+    "id-denylist": {
+      "count": 28
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/render.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "request-logger/render.ts": {
+    "@typescript-eslint/consistent-type-definitions": {
+      "count": 1
+    },
+    "@typescript-eslint/naming-convention": {
+      "count": 1
+    },
+    "@typescript-eslint/no-explicit-any": {
+      "count": 37
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "eqeqeq": {
+      "count": 4
+    },
+    "id-denylist": {
+      "count": 29
+    },
+    "max-depth": {
+      "count": 7
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "scripts/push-knock-workflows.ts": {
+    "id-denylist": {
+      "count": 4
+    },
+    "max-params": {
+      "count": 1
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "scripts/seed.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 3
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    },
+    "max-params": {
+      "count": 4
+    },
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "scripts/sync-users-to-knock.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  },
+  "vitest.config.ts": {
+    "simple-import-sort/imports": {
+      "count": 1
+    }
+  }
+}

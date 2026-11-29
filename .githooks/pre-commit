@@ -1,0 +1,10 @@
+#!/bin/sh
+# Installed by `npm install` (the prepare script sets core.hooksPath).
+set -e
+
+node scripts/check-token-length.mjs
+
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx')
+if [ -n "$files" ]; then
+  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 npx eslint --no-warn-ignored
+fi
