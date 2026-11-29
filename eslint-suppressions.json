@@ -949,21 +949,41 @@
       "count": 1
     }
   },
-  "scripts/seed.ts": {
+  "scripts/seed/generated-history.ts": {
     "@typescript-eslint/naming-convention": {
-      "count": 3
+      "count": 1
+    }
+  },
+  "scripts/seed/purchases.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "scripts/seed/quizzes.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "scripts/seed/users.ts": {
     "@typescript-eslint/no-unused-vars": {
-      "count": 2
+      "count": 1
+    }
+  },
+  "scripts/seed/watch-events.ts": {
+    "@typescript-eslint/naming-convention": {
+      "count": 1
     },
     "max-params": {
-      "count": 4
-    },
-    "simple-import-sort/imports": {
-      "count": 1
+      "count": 2
     }
   },
   "scripts/sync-users-to-knock.ts": {
