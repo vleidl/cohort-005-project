@@ -25,9 +25,10 @@
     "lint:boundaries": "depcruise app",
     "check": "npm run typecheck && npm run lint:boundaries && npm run lint && npm run format:check && npm run test",
     "lint": "eslint .",
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "husky",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "precommit": "node scripts/check-token-length.mjs && lint-staged"
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
@@ -77,6 +78,8 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-simple-import-sort": "^14.0.0",
     "globals": "^17.14.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
     "prettier": "^3.8.1",
     "shadcn": "^3.8.4",
     "tailwindcss": "^4.1.13",
@@ -98,5 +101,9 @@
   },
   "overrides": {
     "dompurify": "3.4.17"
+  },
+  "lint-staged": {
+    "*": "prettier --check --ignore-unknown",
+    "*.{js,mjs,cjs,ts,tsx}": "eslint -c eslint.staged.config.js --no-warn-ignored --pass-on-unpruned-suppressions"
   }
 }
