@@ -59,7 +59,11 @@ const sectionsOf = (file, text) => {
   return sections.map((section, index) => {
     const endLine = (sections[index + 1]?.startLine ?? lines.length + 1) - 1;
     const body = lines.slice(section.startLine - 1, endLine).join("\n");
-    return { ...section, endLine, tokens: estimateTokens(Buffer.byteLength(body)) };
+    return {
+      ...section,
+      endLine,
+      tokens: estimateTokens(Buffer.byteLength(body)),
+    };
   });
 };
 
@@ -122,7 +126,8 @@ const report = (file, bytes, text) => {
 };
 
 const filesFromArguments = process.argv.slice(2);
-const files = filesFromArguments.length > 0 ? filesFromArguments : stagedFiles();
+const files =
+  filesFromArguments.length > 0 ? filesFromArguments : stagedFiles();
 const read = filesFromArguments.length > 0 ? readFileSync : readStaged;
 // Staged entries are blobs already; given paths may be symlinks or folders.
 const isRegularFile = (file) =>
@@ -133,7 +138,9 @@ const failures = files
   .filter(isRegularFile)
   .map((file) => ({ file, buffer: read(file) }))
   .filter(({ buffer }) => buffer.length > MAX_BYTES && !isBinary(buffer))
-  .map(({ file, buffer }) => report(file, buffer.length, buffer.toString("utf8")));
+  .map(({ file, buffer }) =>
+    report(file, buffer.length, buffer.toString("utf8"))
+  );
 
 if (failures.length > 0) {
   console.error(failures.join("\n\n"));
