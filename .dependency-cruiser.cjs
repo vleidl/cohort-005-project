@@ -94,6 +94,19 @@ module.exports = {
       from: { path: "^app/routes/instructor\\.analytics\\.tsx$" },
       to: { path: ["^app/db/", "^node_modules/(drizzle-orm|better-sqlite3)/"] },
     },
+    {
+      name: "components-no-db-connection",
+      comment:
+        "Components ship to the browser. Importing the database connection drags better-sqlite3 into the client bundle, where it throws on load and stops hydration, so no click handler anywhere on the page works. Query in a loader and pass the data down as props.",
+      severity: "error",
+      from: { path: "^app/components/" },
+      to: {
+        path: [
+          "^app/db/index\\.ts$",
+          "^node_modules/(better-sqlite3|drizzle-orm/better-sqlite3)/",
+        ],
+      },
+    },
   ],
   options: {
     doNotFollow: { path: "node_modules" },
