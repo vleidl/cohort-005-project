@@ -7,7 +7,7 @@ export type CountableComment = {
   replies: CountableComment[];
 };
 
-export function countVisibleComments(comments: CountableComment[]): number {
+function countVisibleComments(comments: CountableComment[]): number {
   return comments.reduce(
     (total, comment) =>
       total + (comment.deleted ? 0 : 1) + countVisibleComments(comment.replies),

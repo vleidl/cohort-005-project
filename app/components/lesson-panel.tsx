@@ -14,8 +14,9 @@ import {
   type LessonPanelTab,
   type LessonPanelTabId,
 } from "~/modules/lesson-panel";
+import type { FullLessonPage } from "~/modules/lesson-viewer";
 
-export type LessonNoteData = { body: string; updatedAt: string } | null;
+type LessonNote = FullLessonPage["note"];
 
 const tabIcons: Record<LessonPanelTabId, typeof MessageSquare> = {
   discussion: MessageSquare,
@@ -33,40 +34,42 @@ export function LessonPanel({
   currentUserId: number | null;
   canModerate: boolean;
   instructorName: string;
-  note: LessonNoteData;
+  note: LessonNote;
 }) {
   const tabs = lessonPanelTabs({ comments, signedIn: currentUserId !== null });
+
+  const tabContent: Record<LessonPanelTabId, React.ReactNode> = {
+    discussion: (
+      <CommentThread
+        comments={comments}
+        currentUserId={currentUserId}
+        canModerate={canModerate}
+        canPost
+        instructorName={instructorName}
+      />
+    ),
+    notes: <LessonNoteForm note={note} />,
+  };
 
   return (
     <Card className="mb-8">
       <CardContent className="px-6">
+        {/* The tab labels are the visible headings; this keeps the section in
+            the page outline for screen readers. */}
+        <h2 className="sr-only">Questions &amp; Discussion</h2>
         <Tabs defaultValue={tabs[0].id} className="gap-4">
           <LessonPanelTabList tabs={tabs} />
-
-          {/* Kept mounted so a half-written note or comment survives a tab switch */}
-          <TabsContent
-            value="discussion"
-            forceMount
-            className="data-[state=inactive]:hidden"
-          >
-            <CommentThread
-              comments={comments}
-              currentUserId={currentUserId}
-              canModerate={canModerate}
-              canPost
-              instructorName={instructorName}
-            />
-          </TabsContent>
-
-          {tabs.some((tab) => tab.id === "notes") && (
+          {tabs.map((tab) => (
+            // Kept mounted so a half-written note or comment survives a tab switch
             <TabsContent
-              value="notes"
+              key={tab.id}
+              value={tab.id}
               forceMount
               className="data-[state=inactive]:hidden"
             >
-              <LessonNoteForm note={note} />
+              {tabContent[tab.id]}
             </TabsContent>
-          )}
+          ))}
         </Tabs>
       </CardContent>
     </Card>
@@ -89,7 +92,7 @@ function LessonPanelTabList({ tabs }: { tabs: LessonPanelTab[] }) {
   );
 }
 
-function LessonNoteForm({ note }: { note: LessonNoteData }) {
+function LessonNoteForm({ note }: { note: LessonNote }) {
   const fetcher = useFetcher<{ ok: boolean; error?: string }>();
   const isSaving = fetcher.state !== "idle";
   const error = fetcher.data?.error;
