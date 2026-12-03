@@ -1,4 +1,3 @@
-import { db } from "~/db";
 import {
   lessonProgress,
   lessons,
@@ -7,8 +6,9 @@ import {
   LessonProgressStatus,
 } from "~/db/schema";
 import { and, desc, eq, or, sql } from "drizzle-orm";
+import type { Db, StudentLesson } from "./db";
 
-export function getLessonProgress(userId: number, lessonId: number) {
+export function getLessonProgress(db: Db, { userId, lessonId }: StudentLesson) {
   return db
     .select()
     .from(lessonProgress)
@@ -21,7 +21,11 @@ export function getLessonProgress(userId: number, lessonId: number) {
     .get();
 }
 
-export function getLessonProgressForCourse(userId: number, courseId: number) {
+export function getLessonProgressForCourse(
+  db: Db,
+  userId: number,
+  courseId: number
+) {
   const courseModules = db
     .select({ id: modules.id })
     .from(modules)
@@ -50,12 +54,8 @@ export function getLessonProgressForCourse(userId: number, courseId: number) {
     .all();
 }
 
-export function markLessonComplete(
-  userId: number,
-  lessonId: number,
-  now: Date
-) {
-  const existing = getLessonProgress(userId, lessonId);
+export function markLessonComplete(db: Db, key: StudentLesson, now: Date) {
+  const existing = getLessonProgress(db, key);
 
   if (existing) {
     return db
@@ -72,8 +72,7 @@ export function markLessonComplete(
   return db
     .insert(lessonProgress)
     .values({
-      userId,
-      lessonId,
+      ...key,
       status: LessonProgressStatus.Completed,
       completedAt: now.toISOString(),
     })
@@ -81,8 +80,8 @@ export function markLessonComplete(
     .get();
 }
 
-export function markLessonInProgress(userId: number, lessonId: number) {
-  const existing = getLessonProgress(userId, lessonId);
+export function markLessonInProgress(db: Db, key: StudentLesson) {
+  const existing = getLessonProgress(db, key);
 
   if (existing) {
     if (existing.status === LessonProgressStatus.Completed) {
@@ -98,16 +97,15 @@ export function markLessonInProgress(userId: number, lessonId: number) {
 
   return db
     .insert(lessonProgress)
-    .values({
-      userId,
-      lessonId,
-      status: LessonProgressStatus.InProgress,
-    })
+    .values({ ...key, status: LessonProgressStatus.InProgress })
     .returning()
     .get();
 }
 
-export function getLastWatchPosition(userId: number, lessonId: number) {
+export function getLastWatchPosition(
+  db: Db,
+  { userId, lessonId }: StudentLesson
+) {
   const lastEvent = db
     .select()
     .from(videoWatchEvents)
@@ -125,8 +123,8 @@ export function getLastWatchPosition(userId: number, lessonId: number) {
 }
 
 export function calculateWatchProgress(
-  userId: number,
-  lessonId: number,
+  db: Db,
+  { userId, lessonId }: StudentLesson,
   videoDurationSeconds: number
 ) {
   if (videoDurationSeconds <= 0) return 0;

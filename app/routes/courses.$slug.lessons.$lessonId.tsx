@@ -5,13 +5,7 @@ import {
   type Capability,
   type CourseRef,
 } from "~/modules/permissions/course-permissions.server";
-import {
-  computeResult,
-  getCommentById,
-  getQuizById,
-  loadLessonPage,
-  markLessonComplete,
-} from "~/modules/lesson-viewer/index.server";
+import { lessonViewer } from "~/modules/lesson-viewer/index.server";
 import {
   createComment,
   deleteComment,
@@ -97,7 +91,10 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     throw data("Lesson not found", { status: 404 });
   }
 
-  const page = await loadLessonPage(decisions, Number(params.lessonId));
+  const page = await lessonViewer.loadLessonPage(
+    decisions,
+    Number(params.lessonId)
+  );
   if (!page) {
     throw data("Lesson not found", { status: 404 });
   }
@@ -156,7 +153,7 @@ export async function action({ params, request }: Route.ActionArgs) {
         }
         // Scope the id to this lesson so a comment elsewhere can't be reached
         // by posting its id to this route.
-        const existing = getCommentById(parsed.data.commentId);
+        const existing = lessonViewer.getCommentById(parsed.data.commentId);
         if (!existing || existing.lessonId !== lessonId) {
           throw data("Comment not found", { status: 404 });
         }
@@ -175,7 +172,7 @@ export async function action({ params, request }: Route.ActionArgs) {
       if (!parsed.success) {
         return { ok: false, error: "Could not delete that comment." };
       }
-      const existing = getCommentById(parsed.data.commentId);
+      const existing = lessonViewer.getCommentById(parsed.data.commentId);
       if (!existing || existing.lessonId !== lessonId) {
         throw data("Comment not found", { status: 404 });
       }
@@ -230,7 +227,7 @@ export async function action({ params, request }: Route.ActionArgs) {
   }
 
   if (intent === "mark-complete") {
-    markLessonComplete(currentUserId, lessonId, new Date());
+    lessonViewer.markLessonComplete(currentUserId, lessonId, new Date());
     return { success: true };
   }
 
@@ -241,7 +238,7 @@ export async function action({ params, request }: Route.ActionArgs) {
     }
     // Scope the quiz to this lesson so a quiz elsewhere can't be reached by
     // posting its id to this route.
-    const quiz = getQuizById(quizId);
+    const quiz = lessonViewer.getQuizById(quizId);
     if (!quiz || quiz.lessonId !== lessonId) {
       throw data("Quiz not found", { status: 404 });
     }
@@ -258,7 +255,11 @@ export async function action({ params, request }: Route.ActionArgs) {
       }
     }
 
-    const result = computeResult(currentUserId, quizId, selectedAnswers);
+    const result = lessonViewer.computeResult(
+      currentUserId,
+      quizId,
+      selectedAnswers
+    );
     if (!result) {
       throw data("Failed to score quiz", { status: 500 });
     }

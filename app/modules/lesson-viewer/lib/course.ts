@@ -1,9 +1,9 @@
-import { db } from "~/db";
 import { categories, courses, lessons, modules, users } from "~/db/schema";
 import { eq, or } from "drizzle-orm";
+import type { Db } from "./db";
 
-export function getCourseWithDetails(id: number) {
-  const course = db
+function getCourseRow(db: Db, id: number) {
+  return db
     .select({
       id: courses.id,
       title: courses.title,
@@ -28,13 +28,13 @@ export function getCourseWithDetails(id: number) {
     .innerJoin(categories, eq(courses.categoryId, categories.id))
     .where(eq(courses.id, id))
     .get();
+}
 
-  if (!course) return null;
-
+function getModulesWithLessons(db: Db, courseId: number) {
   const courseModules = db
     .select()
     .from(modules)
-    .where(eq(modules.courseId, id))
+    .where(eq(modules.courseId, courseId))
     .orderBy(modules.position)
     .all();
 
@@ -50,24 +50,27 @@ export function getCourseWithDetails(id: number) {
           .all()
       : [];
 
-  return {
-    ...course,
-    modules: courseModules.map((mod) => ({
-      ...mod,
-      lessons: courseLessons.filter((l) => l.moduleId === mod.id),
-    })),
-  };
+  return courseModules.map((mod) => ({
+    ...mod,
+    lessons: courseLessons.filter((l) => l.moduleId === mod.id),
+  }));
 }
 
-export function getLessonById(id: number) {
+export function getCourseWithDetails(db: Db, id: number) {
+  const course = getCourseRow(db, id);
+  if (!course) return null;
+  return { ...course, modules: getModulesWithLessons(db, id) };
+}
+
+export function getLessonById(db: Db, id: number) {
   return db.select().from(lessons).where(eq(lessons.id, id)).get();
 }
 
-export function getModuleById(id: number) {
+export function getModuleById(db: Db, id: number) {
   return db.select().from(modules).where(eq(modules.id, id)).get();
 }
 
-export function getUserById(id: number) {
+export function getUserById(db: Db, id: number) {
   return db.select().from(users).where(eq(users.id, id)).get();
 }
 

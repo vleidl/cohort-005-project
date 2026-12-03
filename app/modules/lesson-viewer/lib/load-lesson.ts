@@ -1,11 +1,12 @@
-import { db } from "~/db";
 import type {
   CourseDecisions,
   DenialReason,
 } from "~/modules/permissions/course-permissions.server";
+import type { lessons } from "~/db/schema";
 import { isBookmarked } from "~/lib/bookmarks.server";
 import { getNote } from "~/lib/notes.server";
 import { renderMarkdown } from "~/lib/markdown.server";
+import type { Db, StudentLesson } from "./db";
 import {
   flattenCourseLessons,
   getCourseWithDetails,
@@ -21,191 +22,147 @@ import {
   markLessonInProgress,
 } from "./progress";
 import { getLessonThread, renderThread } from "./thread";
-import {
-  getBestAttempt,
-  getQuizByLessonId,
-  getQuizWithQuestions,
-} from "./quiz";
+import { loadQuiz } from "./lesson-quiz";
+
+type FoundDecisions = Extract<CourseDecisions, { found: true }>;
+type Lesson = typeof lessons.$inferSelect;
+type CourseWithDetails = NonNullable<ReturnType<typeof getCourseWithDetails>>;
+
+function toCurriculum(course: CourseWithDetails) {
+  return course.modules.map((m) => ({
+    id: m.id,
+    title: m.title,
+    lessons: m.lessons.map((l) => ({ id: l.id, title: l.title })),
+  }));
+}
+
+function watchState(db: Db, key: StudentLesson, lesson: Lesson) {
+  if (!lesson.videoUrl) return { lastWatchPosition: 0, watchProgress: 0 };
+  const videoDurationSeconds = (lesson.durationMinutes ?? 0) * 60;
+  return {
+    lastWatchPosition: getLastWatchPosition(db, key),
+    watchProgress:
+      videoDurationSeconds > 0
+        ? calculateWatchProgress(db, key, videoDurationSeconds)
+        : 0,
+  };
+}
+
+/**
+ * Marks the lesson in progress and reads the Student's progress. Progress is
+ * recorded only for people who can take the course, so a Student under a
+ * Country Lock gets none.
+ */
+function loadProgress(
+  db: Db,
+  { course, person, take }: FoundDecisions,
+  lesson: Lesson
+) {
+  const lessonProgressMap: Record<number, string> = {};
+  if (!person || !take.allowed) {
+    return {
+      lessonStatus: null,
+      lastWatchPosition: 0,
+      watchProgress: 0,
+      lessonProgressMap,
+    };
+  }
+
+  const key = { userId: person.id, lessonId: lesson.id };
+  markLessonInProgress(db, key);
+  const lessonStatus: string | null =
+    getLessonProgress(db, key)?.status ?? null;
+  for (const record of getLessonProgressForCourse(db, person.id, course.id)) {
+    lessonProgressMap[record.lessonId] = record.status;
+  }
+  return { lessonStatus, ...watchState(db, key, lesson), lessonProgressMap };
+}
+
+function neighbours(course: CourseWithDetails, lessonId: number) {
+  const allLessons = flattenCourseLessons(course);
+  const currentIndex = allLessons.findIndex((l) => l.id === lessonId);
+  return {
+    prevLesson: currentIndex > 0 ? allLessons[currentIndex - 1] : null,
+    nextLesson:
+      currentIndex < allLessons.length - 1
+        ? allLessons[currentIndex + 1]
+        : null,
+  };
+}
+
+/** Comments, Bookmark and Note: confidential to the course. */
+async function loadStudentExtras(
+  db: Db,
+  userId: number | null,
+  lessonId: number
+) {
+  const comments = await renderThread(getLessonThread(db, lessonId));
+  const bookmarked = userId ? isBookmarked(db, userId, lessonId) : false;
+  const note = userId ? getNote(db, userId, lessonId) : undefined;
+  return {
+    comments,
+    bookmarked,
+    note: note ? { body: note.body, updatedAt: note.updatedAt } : null,
+  };
+}
+
+async function fullPage(
+  db: Db,
+  decisions: FoundDecisions,
+  found: { course: CourseWithDetails; lesson: Lesson }
+) {
+  const { course, lesson } = found;
+  const currentUserId = decisions.person?.id ?? null;
+  const instructor = getUserById(db, decisions.course.instructorId);
+
+  return {
+    view: "full" as const,
+    lesson,
+    contentHtml: lesson.content ? await renderMarkdown(lesson.content) : null,
+    ...loadProgress(db, decisions, lesson),
+    enrolled: decisions.enrolled,
+    currentUserId,
+    ...neighbours(course, lesson.id),
+    ...loadQuiz(db, lesson.id, currentUserId),
+    ...(await loadStudentExtras(db, currentUserId, lesson.id)),
+    canModerate: decisions.manage.allowed,
+    instructorName: instructor?.name ?? "your instructor",
+  };
+}
 
 /**
  * Everything the lesson page shows, for someone the permissions module has
  * already found the course for. Null when the lesson or its module is gone.
  */
 export async function loadLessonPage(
-  decisions: Extract<CourseDecisions, { found: true }>,
+  db: Db,
+  decisions: FoundDecisions,
   lessonId: number
 ) {
-  const { course, person, enrolled, view, take, manage } = decisions;
-  const currentUserId = person?.id ?? null;
+  const course = getCourseWithDetails(db, decisions.course.id);
+  const lesson = getLessonById(db, lessonId);
+  const mod = lesson ? getModuleById(db, lesson.moduleId) : undefined;
+  if (!course || !lesson || !mod) return null;
 
-  const courseWithDetails = getCourseWithDetails(course.id);
-  const lesson = getLessonById(lessonId);
-  const mod = lesson ? getModuleById(lesson.moduleId) : undefined;
-  if (!courseWithDetails || !lesson || !mod) return null;
-
-  const curriculum = courseWithDetails.modules.map((m) => ({
-    id: m.id,
-    title: m.title,
-    lessons: m.lessons.map((l) => ({
-      id: l.id,
-      title: l.title,
-    })),
-  }));
+  const outline = {
+    course: { id: course.id, title: course.title, slug: course.slug },
+    curriculum: toCurriculum(course),
+    module: { id: mod.id, title: mod.title },
+  };
 
   // Someone who can't view the content gets the lesson's title, its module and
   // the course outline — never the body, video or quiz — plus the reason, so
   // the page can show the right call to action.
-  if (!view.allowed) {
-    const lockedReason: DenialReason = view.reason;
-
+  if (!decisions.view.allowed) {
+    const lockedReason: DenialReason = decisions.view.reason;
     return {
       view: "locked" as const,
-      course: {
-        id: courseWithDetails.id,
-        title: courseWithDetails.title,
-        slug: courseWithDetails.slug,
-      },
-      curriculum,
-      module: { id: mod.id, title: mod.title },
+      ...outline,
       lesson: { id: lesson.id, title: lesson.title },
-      enrolled,
+      enrolled: decisions.enrolled,
       lockedReason,
     };
   }
 
-  let lessonStatus: string | null = null;
-  let lastWatchPosition = 0;
-  let watchProgress = 0;
-  const lessonProgressMap: Record<number, string> = {};
-
-  if (currentUserId) {
-    // Progress is recorded only for people who can take the course, so a
-    // Student under a Country Lock gets none.
-    if (take.allowed) {
-      // Mark lesson as in-progress when viewed
-      markLessonInProgress(currentUserId, lessonId);
-      const progress = getLessonProgress(currentUserId, lessonId);
-      lessonStatus = progress?.status ?? null;
-
-      // Get progress for all lessons in course (for curriculum sidebar)
-      const progressRecords = getLessonProgressForCourse(
-        currentUserId,
-        course.id
-      );
-      for (const record of progressRecords) {
-        lessonProgressMap[record.lessonId] = record.status;
-      }
-
-      // Get video watch state for resume and progress display
-      if (lesson.videoUrl) {
-        lastWatchPosition = getLastWatchPosition(currentUserId, lessonId);
-        const videoDurationSeconds = (lesson.durationMinutes ?? 0) * 60;
-        if (videoDurationSeconds > 0) {
-          watchProgress = calculateWatchProgress(
-            currentUserId,
-            lessonId,
-            videoDurationSeconds
-          );
-        }
-      }
-    }
-  }
-
-  // Everything from here on is behind the can-view-content bar above:
-  // comments, Bookmarks and Notes are confidential to the course.
-  const instructor = getUserById(course.instructorId);
-  const comments = await renderThread(getLessonThread(lessonId));
-
-  const bookmarked = currentUserId
-    ? isBookmarked(db, currentUserId, lessonId)
-    : false;
-  const note = currentUserId ? getNote(db, currentUserId, lessonId) : undefined;
-
-  // Render lesson content from Markdown to HTML server-side
-  const contentHtml = lesson.content
-    ? await renderMarkdown(lesson.content)
-    : null;
-
-  // Build prev/next navigation
-  const allLessons = flattenCourseLessons(courseWithDetails);
-  const currentIndex = allLessons.findIndex((l) => l.id === lessonId);
-  const prevLesson = currentIndex > 0 ? allLessons[currentIndex - 1] : null;
-  const nextLesson =
-    currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null;
-
-  // Check for quiz attached to this lesson
-  const quizRecord = getQuizByLessonId(lessonId);
-  let quiz: {
-    id: number;
-    title: string;
-    passingScore: number;
-    questions: Array<{
-      id: number;
-      questionText: string;
-      questionType: string;
-      position: number;
-      options: Array<{ id: number; optionText: string }>;
-    }>;
-  } | null = null;
-  let bestAttempt: { score: number; passed: boolean } | null = null;
-
-  if (quizRecord) {
-    const quizData = getQuizWithQuestions(quizRecord.id);
-    if (quizData) {
-      // Strip isCorrect from options so answers aren't leaked to the client
-      quiz = {
-        id: quizData.id,
-        title: quizData.title,
-        passingScore: quizData.passingScore,
-        questions: quizData.questions.map((q) => ({
-          id: q.id,
-          questionText: q.questionText,
-          questionType: q.questionType,
-          position: q.position,
-          options: q.options.map((o) => ({
-            id: o.id,
-            optionText: o.optionText,
-          })),
-        })),
-      };
-    }
-
-    if (currentUserId) {
-      const best = getBestAttempt(currentUserId, quizRecord.id);
-      if (best) {
-        bestAttempt = { score: best.score, passed: best.passed };
-      }
-    }
-  }
-
-  return {
-    view: "full" as const,
-    course: {
-      id: courseWithDetails.id,
-      title: courseWithDetails.title,
-      slug: courseWithDetails.slug,
-    },
-    curriculum,
-    module: {
-      id: mod.id,
-      title: mod.title,
-    },
-    lesson,
-    contentHtml,
-    lessonStatus,
-    enrolled,
-    currentUserId,
-    prevLesson,
-    nextLesson,
-    quiz,
-    bestAttempt,
-    lastWatchPosition,
-    watchProgress,
-    lessonProgressMap,
-    comments,
-    canModerate: manage.allowed,
-    instructorName: instructor?.name ?? "your instructor",
-    bookmarked,
-    note: note ? { body: note.body, updatedAt: note.updatedAt } : null,
-  };
+  return { ...outline, ...(await fullPage(db, decisions, { course, lesson })) };
 }

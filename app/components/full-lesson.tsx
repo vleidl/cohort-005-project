@@ -1,23 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
-import { Link, useFetcher, useNavigate } from "react-router";
+import { useFetcher } from "react-router";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
-import {
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Bookmark,
-  BookmarkCheck,
-  Github,
-} from "lucide-react";
+import { Clock, Bookmark, BookmarkCheck, Github } from "lucide-react";
 import { formatDuration } from "~/lib/utils";
 import { YouTubePlayer } from "~/components/youtube-player";
-import { LessonProgressStatus } from "~/db/schema";
 import { LessonPanel } from "~/components/lesson-panel";
 import { CurriculumSidebar } from "~/components/curriculum-sidebar";
 import { QuizSection } from "~/components/quiz-section";
 import { LessonBreadcrumb } from "~/components/lesson-breadcrumb";
+import { LessonNavigation, MarkComplete } from "~/components/lesson-navigation";
 import type { FullLessonPage } from "~/modules/lesson-viewer";
 
 const AUTOPLAY_KEY = "cadence-autoplay";
@@ -48,245 +40,175 @@ function useAutoplay() {
   return [enabled, toggle] as const;
 }
 
-export function FullLesson({ data }: { data: FullLessonPage }) {
-  const {
-    course,
-    curriculum,
-    module: mod,
-    lesson,
-    contentHtml,
-    lessonStatus,
-    enrolled,
-    currentUserId,
-    prevLesson,
-    nextLesson,
-    quiz,
-    bestAttempt,
-    lastWatchPosition,
-    watchProgress,
-    lessonProgressMap,
-    comments,
-    canModerate,
-    instructorName,
-    bookmarked,
-    note,
-  } = data;
+type Lesson = FullLessonPage["lesson"];
+
+function LessonHeader({
+  lesson,
+  signedIn,
+  bookmarked,
+}: {
+  lesson: Lesson;
+  signedIn: boolean;
+  bookmarked: boolean;
+}) {
+  return (
+    <>
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <h1 className="text-3xl font-bold">{lesson.title}</h1>
+        {signedIn && <BookmarkToggle bookmarked={bookmarked} />}
+      </div>
+      <div className="mb-6 flex items-center gap-3">
+        {lesson.durationMinutes && (
+          <div className="flex items-center gap-1 text-sm text-muted-foreground">
+            <Clock className="size-4" />
+            {formatDuration(lesson.durationMinutes, true, false, false)}
+          </div>
+        )}
+        {lesson.githubRepoUrl && (
+          <a
+            href={lesson.githubRepoUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Button variant="outline" size="sm">
+              <Github className="mr-1.5 size-4" />
+              Open Code
+            </Button>
+          </a>
+        )}
+      </div>
+    </>
+  );
+}
+
+function LessonVideo({ data }: { data: FullLessonPage }) {
+  const { lesson, enrolled, currentUserId } = data;
   const [autoplay, toggleAutoplay] = useAutoplay();
-  const fetcher = useFetcher({ key: `mark-complete-${lesson.id}` });
-  const quizFetcher = useFetcher({ key: `quiz-${lesson.id}` });
-  const navigate = useNavigate();
+  if (!lesson.videoUrl) return null;
+  return (
+    <YouTubePlayer
+      videoUrl={lesson.videoUrl}
+      lessonId={lesson.id}
+      title={lesson.title}
+      startPosition={data.lastWatchPosition}
+      durationMinutes={lesson.durationMinutes}
+      watchProgress={data.watchProgress}
+      trackingEnabled={enrolled && !!currentUserId}
+      autoplay={autoplay}
+      onToggleAutoplay={toggleAutoplay}
+    />
+  );
+}
 
-  const isMarking =
-    fetcher.state !== "idle" &&
-    fetcher.formData?.get("intent") === "mark-complete";
+function LessonContent({
+  contentHtml,
+  hasVideo,
+}: {
+  contentHtml: string | null;
+  hasVideo: boolean;
+}) {
+  if (contentHtml) {
+    return (
+      <div
+        className="prose prose-neutral dark:prose-invert mb-8 max-w-none"
+        // oxlint-disable-next-line react/no-danger -- the instructor wrote this Markdown
+        dangerouslySetInnerHTML={{ __html: contentHtml }}
+      />
+    );
+  }
+  if (hasVideo) return null;
+  return (
+    <Card className="mb-8">
+      <CardContent className="py-12 text-center text-muted-foreground">
+        No content has been added to this lesson yet.
+      </CardContent>
+    </Card>
+  );
+}
 
-  const justCompleted = fetcher.data?.success;
+function LessonQuiz({ data }: { data: FullLessonPage }) {
+  const quizFetcher = useFetcher({ key: `quiz-${data.lesson.id}` });
+  if (!data.quiz) return null;
+  return (
+    // Keyed by quiz so answers and the retake state don't carry to the next lesson.
+    <QuizSection
+      key={data.quiz.id}
+      quiz={data.quiz}
+      bestAttempt={data.bestAttempt}
+      quizResult={quizFetcher.data?.quizResult ?? null}
+      quizFetcher={quizFetcher}
+      isSubmitting={quizFetcher.state !== "idle"}
+    />
+  );
+}
 
-  const isCompleted =
-    lessonStatus === LessonProgressStatus.Completed || justCompleted;
+/** What only an enrolled, signed-in Student sees: the quiz and completion. */
+function StudentActions({ data }: { data: FullLessonPage }) {
+  if (!data.enrolled || !data.currentUserId) return null;
+  return (
+    <>
+      <LessonQuiz data={data} />
+      <div className="mb-8">
+        <MarkComplete
+          courseSlug={data.course.slug}
+          lessonId={data.lesson.id}
+          lessonStatus={data.lessonStatus}
+          nextLesson={data.nextLesson}
+        />
+      </div>
+    </>
+  );
+}
 
-  // Navigate to next lesson after marking complete
-  useEffect(() => {
-    if (justCompleted && nextLesson) {
-      navigate(`/courses/${course.slug}/lessons/${nextLesson.id}`);
-    }
-  }, [justCompleted, nextLesson, course.slug, navigate]);
-
-  const quizResult = quizFetcher.data?.quizResult ?? null;
-  const isSubmittingQuiz = quizFetcher.state !== "idle";
+export function FullLesson({ data }: { data: FullLessonPage }) {
+  const { course, lesson } = data;
 
   return (
     <div className="flex">
-      {/* Curriculum Sidebar */}
       <CurriculumSidebar
         course={course}
-        curriculum={curriculum}
+        curriculum={data.curriculum}
         currentLessonId={lesson.id}
-        lessonProgressMap={lessonProgressMap}
-        enrolled={enrolled}
+        lessonProgressMap={data.lessonProgressMap}
+        enrolled={data.enrolled}
       />
 
       <div className="flex-1 p-6 lg:p-8">
         <LessonBreadcrumb
           course={course}
-          mod={mod}
+          mod={data.module}
           lessonTitle={lesson.title}
         />
 
         <div className="mx-auto max-w-4xl">
-          {/* Lesson Title */}
-          <div className="mb-2 flex items-start justify-between gap-3">
-            <h1 className="text-3xl font-bold">{lesson.title}</h1>
-            {currentUserId && <BookmarkToggle bookmarked={bookmarked} />}
-          </div>
-          <div className="mb-6 flex items-center gap-3">
-            {lesson.durationMinutes && (
-              <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                <Clock className="size-4" />
-                {formatDuration(lesson.durationMinutes, true, false, false)}
-              </div>
-            )}
-            {lesson.githubRepoUrl && (
-              <a
-                href={lesson.githubRepoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Button variant="outline" size="sm">
-                  <Github className="mr-1.5 size-4" />
-                  Open Code
-                </Button>
-              </a>
-            )}
-          </div>
-
-          {/* YouTube Video */}
-          {lesson.videoUrl && (
-            <YouTubePlayer
-              videoUrl={lesson.videoUrl}
-              lessonId={lesson.id}
-              title={lesson.title}
-              startPosition={lastWatchPosition}
-              durationMinutes={lesson.durationMinutes}
-              watchProgress={watchProgress}
-              trackingEnabled={enrolled && !!currentUserId}
-              autoplay={autoplay}
-              onToggleAutoplay={toggleAutoplay}
-            />
-          )}
-
-          {/* Lesson Content */}
-          {contentHtml && (
-            <div
-              className="prose prose-neutral dark:prose-invert mb-8 max-w-none"
-              // oxlint-disable-next-line react/no-danger -- the instructor wrote this Markdown
-              dangerouslySetInnerHTML={{ __html: contentHtml }}
-            />
-          )}
-
-          {!contentHtml && !lesson.videoUrl && (
-            <Card className="mb-8">
-              <CardContent className="py-12 text-center text-muted-foreground">
-                No content has been added to this lesson yet.
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Quiz Section */}
-          {quiz && enrolled && currentUserId && (
-            <QuizSection
-              quiz={quiz}
-              bestAttempt={bestAttempt}
-              quizResult={quizResult}
-              quizFetcher={quizFetcher}
-              isSubmitting={isSubmittingQuiz}
-            />
-          )}
-
-          {/* Mark Complete / Up Next */}
-          {enrolled && currentUserId && (
-            <div className="mb-8">
-              {isCompleted ? (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2 text-green-600">
-                    <CheckCircle2 className="size-5" />
-                    <span className="font-medium">Lesson completed</span>
-                  </div>
-                  {nextLesson && (
-                    <Link
-                      to={`/courses/${course.slug}/lessons/${nextLesson.id}`}
-                    >
-                      <Button variant="outline" size="sm">
-                        Up next: {nextLesson.title}
-                        <ChevronRight className="ml-1 size-4" />
-                      </Button>
-                    </Link>
-                  )}
-                </div>
-              ) : nextLesson ? (
-                <fetcher.Form method="post">
-                  <input type="hidden" name="intent" value="mark-complete" />
-                  <Button disabled={isMarking}>
-                    {isMarking ? (
-                      "Completing..."
-                    ) : (
-                      <>
-                        Up next: {nextLesson.title}
-                        <ChevronRight className="ml-1 size-4" />
-                      </>
-                    )}
-                  </Button>
-                </fetcher.Form>
-              ) : (
-                <fetcher.Form method="post">
-                  <input type="hidden" name="intent" value="mark-complete" />
-                  <Button disabled={isMarking}>
-                    <CheckCircle2 className="mr-2 size-4" />
-                    {isMarking ? "Marking..." : "Mark as Complete"}
-                  </Button>
-                </fetcher.Form>
-              )}
-            </div>
-          )}
+          <LessonHeader
+            lesson={lesson}
+            signedIn={!!data.currentUserId}
+            bookmarked={data.bookmarked}
+          />
+          <LessonVideo data={data} />
+          <LessonContent
+            contentHtml={data.contentHtml}
+            hasVideo={!!lesson.videoUrl}
+          />
+          <StudentActions data={data} />
 
           {/* Keyed by lesson so the uncontrolled note textarea and the open tab
               reset on navigation; otherwise lesson A's draft saves to lesson B. */}
           <LessonPanel
             key={lesson.id}
-            comments={comments}
-            currentUserId={currentUserId}
-            canModerate={canModerate}
-            instructorName={instructorName}
-            note={note}
+            comments={data.comments}
+            currentUserId={data.currentUserId}
+            canModerate={data.canModerate}
+            instructorName={data.instructorName}
+            note={data.note}
           />
 
-          {/* Prev/Next Navigation */}
-          <div className="flex items-center justify-between border-t pt-6">
-            {prevLesson ? (
-              <Link
-                to={`/courses/${course.slug}/lessons/${prevLesson.id}`}
-                className="flex items-center gap-2 text-sm hover:text-foreground text-muted-foreground"
-              >
-                <ChevronLeft className="size-4" />
-                <div>
-                  <div className="text-xs text-muted-foreground">Previous</div>
-                  <div className="font-medium text-foreground">
-                    {prevLesson.title}
-                  </div>
-                </div>
-              </Link>
-            ) : (
-              <div />
-            )}
-
-            {nextLesson ? (
-              <Link
-                to={`/courses/${course.slug}/lessons/${nextLesson.id}`}
-                className="flex items-center gap-2 text-right text-sm hover:text-foreground text-muted-foreground"
-              >
-                <div>
-                  <div className="text-xs text-muted-foreground">Next</div>
-                  <div className="font-medium text-foreground">
-                    {nextLesson.title}
-                  </div>
-                </div>
-                <ChevronRight className="size-4" />
-              </Link>
-            ) : (
-              <Link
-                to={`/courses/${course.slug}`}
-                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-              >
-                <div>
-                  <div className="text-xs text-muted-foreground">Back to</div>
-                  <div className="font-medium text-foreground">
-                    {course.title}
-                  </div>
-                </div>
-                <ChevronRight className="size-4" />
-              </Link>
-            )}
-          </div>
+          <LessonNavigation
+            course={course}
+            prevLesson={data.prevLesson}
+            nextLesson={data.nextLesson}
+          />
         </div>
       </div>
     </div>

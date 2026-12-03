@@ -4,17 +4,14 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Textarea } from "~/components/ui/textarea";
-import {
-  CommentThread,
-  type RenderedComment,
-} from "~/components/comment-thread";
+import { CommentThread } from "~/components/comment-thread";
 import { formatRelativeTime } from "~/lib/utils";
 import {
   lessonPanelTabs,
   type LessonPanelTab,
   type LessonPanelTabId,
 } from "~/modules/lesson-panel";
-import type { FullLessonPage } from "~/modules/lesson-viewer";
+import type { FullLessonPage, RenderedComment } from "~/modules/lesson-viewer";
 
 type LessonNote = FullLessonPage["note"];
 

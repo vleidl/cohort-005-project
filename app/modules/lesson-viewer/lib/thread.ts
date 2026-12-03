@@ -1,4 +1,3 @@
-import { db } from "~/db";
 import {
   comments,
   courses,
@@ -10,7 +9,7 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { markdown, type Markdown } from "~/lib/text";
 import { renderComment } from "~/lib/comment-markdown.server";
-import type { RenderedComment } from "~/components/comment-thread";
+import type { Db } from "./db";
 
 export type CommentAuthor = {
   id: number;
@@ -30,7 +29,21 @@ export type ThreadComment = {
   replies: ThreadComment[];
 };
 
-export function getCourseForLesson(lessonId: number) {
+// Bodies arrive pre-rendered from the server (renderComment), because comments
+// are untrusted markdown and the sanitising renderer is server-only.
+export type RenderedComment = {
+  id: number;
+  /** Raw markdown — only used to populate the edit box. */
+  body: string;
+  bodyHtml: string;
+  createdAt: string;
+  editedAt: string | null;
+  deleted: boolean;
+  author: CommentAuthor;
+  replies: RenderedComment[];
+};
+
+export function getCourseForLesson(db: Db, lessonId: number) {
   return db
     .select({
       courseId: courses.id,
@@ -45,15 +58,12 @@ export function getCourseForLesson(lessonId: number) {
     .get();
 }
 
-export function getCommentById(commentId: number) {
+export function getCommentById(db: Db, commentId: number) {
   return db.select().from(comments).where(eq(comments.id, commentId)).get();
 }
 
-export function getLessonThread(lessonId: number): ThreadComment[] {
-  const course = getCourseForLesson(lessonId);
-  if (!course) return [];
-
-  const rows = db
+function getCommentRows(db: Db, lessonId: number) {
+  return db
     .select({
       id: comments.id,
       body: comments.body,
@@ -71,39 +81,49 @@ export function getLessonThread(lessonId: number): ThreadComment[] {
     .where(eq(comments.lessonId, lessonId))
     .orderBy(asc(comments.createdAt), asc(comments.id))
     .all();
+}
 
-  const toThreadComment = (row: (typeof rows)[number]): ThreadComment => {
-    const deleted = row.deletedAt !== null;
-    return {
-      id: row.id,
-      body: deleted ? markdown("") : row.body,
-      createdAt: row.createdAt,
-      editedAt: deleted ? null : row.editedAt,
-      deleted,
-      author: {
-        id: row.authorId,
-        name: row.authorName,
-        avatarUrl: row.authorAvatarUrl,
-        isInstructor: row.authorId === course.instructorId,
-        isPlatformAdmin: row.authorRole === UserRole.Admin,
-      },
-      replies: [],
-    };
+type CommentRow = ReturnType<typeof getCommentRows>[number];
+
+function toThreadComment(row: CommentRow, instructorId: number): ThreadComment {
+  const deleted = row.deletedAt !== null;
+  return {
+    id: row.id,
+    body: deleted ? markdown("") : row.body,
+    createdAt: row.createdAt,
+    editedAt: deleted ? null : row.editedAt,
+    deleted,
+    author: {
+      id: row.authorId,
+      name: row.authorName,
+      avatarUrl: row.authorAvatarUrl,
+      isInstructor: row.authorId === instructorId,
+      isPlatformAdmin: row.authorRole === UserRole.Admin,
+    },
+    replies: [],
   };
+}
 
+export function getLessonThread(db: Db, lessonId: number): ThreadComment[] {
+  const course = getCourseForLesson(db, lessonId);
+  if (!course) return [];
+
+  const rows = getCommentRows(db, lessonId);
   const topLevel: ThreadComment[] = [];
   const byId = new Map<number, ThreadComment>();
 
   for (const row of rows) {
     if (row.parentId !== null) continue;
-    const comment = toThreadComment(row);
+    const comment = toThreadComment(row, course.instructorId);
     byId.set(comment.id, comment);
     topLevel.push(comment);
   }
 
   for (const row of rows) {
     if (row.parentId === null || row.deletedAt !== null) continue;
-    byId.get(row.parentId)?.replies.push(toThreadComment(row));
+    byId
+      .get(row.parentId)
+      ?.replies.push(toThreadComment(row, course.instructorId));
   }
 
   // A deleted question with no replies left has nothing worth showing.
