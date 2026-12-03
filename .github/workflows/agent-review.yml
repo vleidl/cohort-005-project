@@ -175,7 +175,13 @@ jobs:
           set -euo pipefail
           git config user.name "agent-factory[bot]"
           git config user.email "agent-factory[bot]@users.noreply.github.com"
-          git checkout -B "$BRANCH"
+          # Create the branch at the PR's base, then fast-forward to its head.
+          # `npm run test:mutation` diffs from the commit the reflog says the
+          # branch was created from. Created at the head, it would see no diff
+          # and pass without mutating anything.
+          head=$(git rev-parse HEAD)
+          git checkout -B "$BRANCH" "$(git merge-base HEAD "origin/$BASE_REF")"
+          git merge --ff-only --quiet "$head"
           # `npm ci` ran husky, which points git at .husky/_. If it did not,
           # the agent's commits would skip the hook without anyone noticing.
           if [ "$(git config core.hooksPath)" != ".husky/_" ]; then

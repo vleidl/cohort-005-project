@@ -68,10 +68,10 @@ module.exports = {
     {
       name: "no-circular",
       comment:
-        "No dependency cycles. Scope to `^${R}/` if you want to allow cycles outside packages.",
+        "No dependency cycles. Scope to `^${R}/` if you want to allow cycles outside packages. Type-only imports are erased at compile time, so they cannot form a runtime cycle.",
       severity: "error",
       from: {},
-      to: { circular: true },
+      to: { circular: true, viaOnly: { dependencyTypesNot: ["type-only"] } },
     },
 
     // --- Layering (optional, off by default) ----------------------------------
@@ -86,6 +86,22 @@ module.exports = {
     //   to:   { path: `^${R}/billing/` },
     // },
 
+    {
+      name: "modules-no-components",
+      comment:
+        "A module holds behaviour and data, not UI. It may not import from app/components; when a component and a module share a type, the module defines it and the component imports it.",
+      severity: "error",
+      from: { path: `^${R}/` },
+      to: { path: "^app/components/" },
+    },
+    {
+      name: "module-lib-no-db-connection",
+      comment:
+        "A module's lib/ takes the database as an argument, so its tests can pass a test database. Only the module's entry points import the connection from app/db and hand it in.",
+      severity: "error",
+      from: { path: `^${R}/[^/]+/lib/` },
+      to: { path: "^app/db/index\\.ts$" },
+    },
     {
       name: "instructor-analytics-route-no-db",
       comment:
@@ -107,6 +123,9 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "node_modules" },
+    // Count `import type` too, so a module cannot reach into app/components
+    // for a type (modules-no-components).
+    tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.json" },
     enhancedResolveOptions: {
       extensions: [".ts", ".tsx", ".js", ".jsx", ".json"],

@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "react", "jsx-a11y", "import", "vitest"],
-  "jsPlugins": ["./lint-rules/sql-raw.js"],
+  "jsPlugins": ["./lint-rules/sql-raw.js", "./lint-rules/clock.js"],
   "categories": {
     "correctness": "error"
   },
@@ -90,6 +90,14 @@
   },
   "overrides": [
     {
+      // A module's lib/ is what its tests reach, so it takes the time as an
+      // argument. "Inject the clock" in CODING_STANDARDS.md.
+      "files": ["app/modules/*/lib/**"],
+      "rules": {
+        "clock/no-read": "error"
+      }
+    },
+    {
       "files": [
         "app/routes/**",
         "app/root.tsx",
@@ -121,6 +129,7 @@
       }
     },
     // Files already over a size limit. Remove each entry once the file is split.
+    // These lists only shrink: scripts/check-size-exemptions.js rejects new entries.
     {
       "files": [
         "app/lib/comments.server.test.ts",

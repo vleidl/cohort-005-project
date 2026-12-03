@@ -52,6 +52,9 @@ How to split:
   into a fixtures file in the same tests/ folder.
 - Scripts and seed data: move large data literals into their own files and
   import them.
+- Moved code meets the lint size rules (max-lines-per-function, max-depth, …)
+  in its new file. Split long functions as you move them; the hook rejects new
+  size exemptions in .oxlintrc.json.
 
 When you are done, run \`npm run check\` and commit again.`);
   process.exit(1);
