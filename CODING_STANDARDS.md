@@ -80,7 +80,8 @@ files and `"Pending"` in one.
 
 A function that calls `Date.now()` cannot be tested at a fixed moment. Take
 the time as an argument. The refund window tests failed every night at
-midnight until we did this.
+midnight until we did this. oxlint's `clock/no-read` enforces this in
+`app/modules/*/lib/`; apply it everywhere else by hand.
 
 ## Keep secrets on the server
 
@@ -105,6 +106,18 @@ const [count, setCount] = useState(rows.length);
 // Good
 const [items, setItems] = useState(rows);
 const count = items.length;
+```
+
+## Key route-param state by the param
+
+React keeps a component mounted when client-side navigation changes only a
+route parameter. State that belongs to the record in the URL (an uncontrolled
+input, a draft, the selected tab) then carries over to the next record. Give
+the component that holds it `key={param}` so it remounts. Without the key, a
+note typed on one lesson stayed in the box on the next and saved to it.
+
+```tsx
+return <LessonPanel key={lesson.id} note={note} />;
 ```
 
 ## A comment explains why
