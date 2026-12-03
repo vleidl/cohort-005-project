@@ -229,9 +229,10 @@ export function FullLesson({ data }: { data: FullLessonPage }) {
             </div>
           )}
 
-          {/* Questions & Discussion and the Student's Note, side by side in tabs.
-              The discussion is confidential to people with access. */}
+          {/* Keyed by lesson so the uncontrolled note textarea and the open tab
+              reset on navigation; otherwise lesson A's draft saves to lesson B. */}
           <LessonPanel
+            key={lesson.id}
             comments={comments}
             currentUserId={currentUserId}
             canModerate={canModerate}
