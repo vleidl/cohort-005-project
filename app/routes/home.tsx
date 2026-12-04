@@ -209,7 +209,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           <Link to="/" className="text-xl font-bold tracking-tight">
             Cadence
           </Link>
-          <nav className="flex items-center gap-6">
+          <nav className="flex items-center gap-3 whitespace-nowrap sm:gap-6">
             <Link
               to="/courses"
               className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
