@@ -118,6 +118,18 @@ function getLessonCountsByCourse(courseIds: number[]) {
   return new Map(rows.map((row) => [row.courseId, row.count]));
 }
 
+const FEATURED_GRID_SIZE = 3;
+
+function withLessonCounts<T extends { id: number }>(courseList: T[]) {
+  const lessonCounts = getLessonCountsByCourse(
+    courseList.map((course) => course.id)
+  );
+  return courseList.map((course) => ({
+    ...course,
+    lessonCount: lessonCounts.get(course.id) ?? 0,
+  }));
+}
+
 export function meta() {
   return [
     { title: "Cadence — Learn at your own pace" },
@@ -138,15 +150,9 @@ export async function loader({ request }: Route.LoaderArgs) {
     50,
     0
   );
-  // One course for the hero card, then three for the grid below it.
-  const featuredSlice = courses.slice(0, 4);
-  const lessonCounts = getLessonCountsByCourse(
-    featuredSlice.map((course) => course.id)
+  const [heroCourse, ...gridCourses] = withLessonCounts(
+    courses.slice(0, 1 + FEATURED_GRID_SIZE)
   );
-  const featured = featuredSlice.map((course) => ({
-    ...course,
-    lessonCount: lessonCounts.get(course.id) ?? 0,
-  }));
   const categories = getAllCategories();
   const users = getAllUsers();
   const currentUserId = await getCurrentUserId(request);
@@ -155,8 +161,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   const countryTierInfo = getCountryTierInfo(devCountry);
 
   return {
-    heroCourse: featured[0] ?? null,
-    featuredCourses: featured.slice(1),
+    heroCourse: heroCourse ?? null,
+    featuredCourses: gridCourses,
     totalCourses: courses.length,
     totalCategories: categories.length,
     users: users.map((u) => ({ id: u.id, name: u.name, role: u.role })),
@@ -352,14 +358,14 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   );
 }
 
-type FeaturedCourse =
+type LandingCourse =
   Route.ComponentProps["loaderData"]["featuredCourses"][number];
 
 function CourseCard({
   course,
   prominent = false,
 }: {
-  course: FeaturedCourse;
+  course: LandingCourse;
   prominent?: boolean;
 }) {
   return (
