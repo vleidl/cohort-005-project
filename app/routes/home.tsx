@@ -227,23 +227,19 @@ export default function Home({ loaderData }: Route.ComponentProps) {
                 <Moon className="size-4" />
               )}
             </button>
-            {currentUser ? (
-              <Button asChild size="sm">
-                <Link to="/dashboard">Dashboard</Link>
-              </Button>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  Log In
-                </Link>
-                <Button asChild size="sm">
-                  <Link to="/signup">Sign Up</Link>
-                </Button>
-              </>
+            {links.header.link && (
+              <Link
+                to={links.header.link.to}
+                className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {links.header.link.label}
+              </Link>
             )}
+            <Button asChild size="sm">
+              <Link to={links.header.button.to}>
+                {links.header.button.label}
+              </Link>
+            </Button>
           </nav>
         </div>
       </header>

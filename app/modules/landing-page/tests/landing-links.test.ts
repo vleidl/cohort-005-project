@@ -5,6 +5,13 @@ describe("landingLinks", () => {
   describe("for a signed-out visitor", () => {
     const links = landingLinks(false);
 
+    it("offers log-in and a sign-up button in the header", () => {
+      expect(links.header).toEqual({
+        link: { label: "Log In", to: "/login" },
+        button: { label: "Sign Up", to: "/signup" },
+      });
+    });
+
     it("offers a free account next to Browse Courses", () => {
       expect(links.secondaryAction).toEqual({
         label: "Create free account",
@@ -23,6 +30,13 @@ describe("landingLinks", () => {
 
   describe("for a signed-in visitor", () => {
     const links = landingLinks(true);
+
+    it("offers only a dashboard button in the header", () => {
+      expect(links.header).toEqual({
+        link: null,
+        button: { label: "Dashboard", to: "/dashboard" },
+      });
+    });
 
     it("points the second action at the dashboard", () => {
       expect(links.secondaryAction).toEqual({
