@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { CourseImage } from "~/components/course-image";
 import { DevUI } from "~/components/dev-ui";
+import { cn } from "~/lib/utils";
 import { landingLinks } from "~/modules/landing-page";
 import { getCurrentUserId, getDevCountry } from "~/lib/session";
 import { getCountryTierInfo, COUNTRIES } from "~/lib/ppp";
@@ -271,41 +272,11 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </div>
         </div>
         {heroCourse && (
-          <Link
-            to={`/courses/${heroCourse.slug}`}
-            className="group hidden lg:block"
-          >
-            <Card className="overflow-hidden pt-0 shadow-lg transition-shadow group-hover:shadow-xl">
-              <CourseImage
-                src={heroCourse.coverImageUrl}
-                alt={heroCourse.title}
-                className="aspect-video w-full object-cover"
-              />
-              <CardHeader>
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {heroCourse.categoryName}
-                </p>
-                <h2 className="text-xl font-semibold leading-snug group-hover:text-primary">
-                  {heroCourse.title}
-                </h2>
-              </CardHeader>
-              <CardContent>
-                <p className="line-clamp-2 text-sm text-muted-foreground">
-                  {heroCourse.description}
-                </p>
-              </CardContent>
-              <CardFooter className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="flex items-center gap-1">
-                  <User className="size-3" />
-                  {heroCourse.instructorName ?? "Instructor"}
-                </span>
-                <span className="flex items-center gap-1">
-                  <BookOpen className="size-3" />
-                  {heroCourse.lessonCount} lessons
-                </span>
-              </CardFooter>
-            </Card>
-          </Link>
+          <CourseCard
+            course={heroCourse}
+            prominent
+            className="hidden lg:block"
+          />
         )}
       </section>
 
@@ -345,39 +316,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </div>
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {featuredCourses.map((course) => (
-              <Link
-                key={course.id}
-                to={`/courses/${course.slug}`}
-                className="group"
-              >
-                <Card className="h-full overflow-hidden pt-0 transition-shadow group-hover:shadow-md">
-                  <CourseImage
-                    src={course.coverImageUrl}
-                    alt={course.title}
-                    className="aspect-video w-full object-cover"
-                  />
-                  <CardHeader>
-                    <h3 className="font-semibold leading-snug group-hover:text-primary">
-                      {course.title}
-                    </h3>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="line-clamp-2 text-sm text-muted-foreground">
-                      {course.description}
-                    </p>
-                  </CardContent>
-                  <CardFooter className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1">
-                      <User className="size-3" />
-                      {course.instructorName ?? "Instructor"}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <BookOpen className="size-3" />
-                      {course.lessonCount} lessons
-                    </span>
-                  </CardFooter>
-                </Card>
-              </Link>
+              <CourseCard key={course.id} course={course} />
             ))}
           </div>
         </section>
@@ -413,5 +352,67 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         countries={countries}
       />
     </div>
+  );
+}
+
+type FeaturedCourse =
+  Route.ComponentProps["loaderData"]["featuredCourses"][number];
+
+function CourseCard({
+  course,
+  prominent = false,
+  className,
+}: {
+  course: FeaturedCourse;
+  prominent?: boolean;
+  className?: string;
+}) {
+  return (
+    <Link to={`/courses/${course.slug}`} className={cn("group", className)}>
+      <Card
+        className={cn(
+          "h-full overflow-hidden pt-0 transition-shadow",
+          prominent
+            ? "shadow-lg group-hover:shadow-xl"
+            : "group-hover:shadow-md"
+        )}
+      >
+        <CourseImage
+          src={course.coverImageUrl}
+          alt={course.title}
+          className="aspect-video w-full object-cover"
+        />
+        <CardHeader>
+          {prominent && (
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {course.categoryName}
+            </p>
+          )}
+          <h3
+            className={cn(
+              "font-semibold leading-snug group-hover:text-primary",
+              prominent && "text-xl"
+            )}
+          >
+            {course.title}
+          </h3>
+        </CardHeader>
+        <CardContent>
+          <p className="line-clamp-2 text-sm text-muted-foreground">
+            {course.description}
+          </p>
+        </CardContent>
+        <CardFooter className="flex items-center justify-between text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <User className="size-3" />
+            {course.instructorName ?? "Instructor"}
+          </span>
+          <span className="flex items-center gap-1">
+            <BookOpen className="size-3" />
+            {course.lessonCount} lessons
+          </span>
+        </CardFooter>
+      </Card>
+    </Link>
   );
 }
