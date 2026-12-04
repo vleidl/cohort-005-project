@@ -244,7 +244,12 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         </div>
       </header>
 
-      <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 lg:grid-cols-2 lg:py-28">
+      <section
+        className={cn(
+          "mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 lg:py-28",
+          heroCourse && "lg:grid-cols-2"
+        )}
+      >
         <div>
           <h1 className="text-5xl font-bold tracking-tight sm:text-6xl">
             Learn to code,
