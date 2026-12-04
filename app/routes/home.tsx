@@ -138,7 +138,8 @@ export async function loader({ request }: Route.LoaderArgs) {
     50,
     0
   );
-  const featuredSlice = courses.slice(0, 3);
+  // One course for the hero card, then three for the grid below it.
+  const featuredSlice = courses.slice(0, 4);
   const lessonCounts = getLessonCountsByCourse(
     featuredSlice.map((course) => course.id)
   );
@@ -154,7 +155,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   const countryTierInfo = getCountryTierInfo(devCountry);
 
   return {
-    featuredCourses: featured,
+    heroCourse: featured[0] ?? null,
+    featuredCourses: featured.slice(1),
     totalCourses: courses.length,
     totalCategories: categories.length,
     users: users.map((u) => ({ id: u.id, name: u.name, role: u.role })),
@@ -169,6 +171,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 export default function Home({ loaderData }: Route.ComponentProps) {
   const {
+    heroCourse,
     featuredCourses,
     totalCourses,
     totalCategories,
@@ -180,7 +183,6 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   } = loaderData;
   const [isDark, setIsDark] = useState(false);
   const links = landingLinks(currentUser !== null);
-  const heroCourse = featuredCourses[0];
   const stats = [
     { icon: BookOpen, value: totalCourses, label: "Available Courses" },
     { icon: GraduationCap, value: totalCategories, label: "Categories" },
@@ -271,13 +273,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
             </Button>
           </div>
         </div>
-        {heroCourse && (
-          <CourseCard
-            course={heroCourse}
-            prominent
-            className="hidden lg:block"
-          />
-        )}
+        {heroCourse && <CourseCard course={heroCourse} prominent />}
       </section>
 
       <section className="border-y border-border bg-muted/50 py-16">
@@ -361,14 +357,12 @@ type FeaturedCourse =
 function CourseCard({
   course,
   prominent = false,
-  className,
 }: {
   course: FeaturedCourse;
   prominent?: boolean;
-  className?: string;
 }) {
   return (
-    <Link to={`/courses/${course.slug}`} className={cn("group", className)}>
+    <Link to={`/courses/${course.slug}`} className="group">
       <Card
         className={cn(
           "h-full overflow-hidden pt-0 transition-shadow",
