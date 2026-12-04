@@ -216,10 +216,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
             Cadence
           </Link>
           <nav className="flex items-center gap-3 whitespace-nowrap sm:gap-6">
-            <Link
-              to="/courses"
-              className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
+            <Link to="/courses" className={navLinkClass}>
               Courses
             </Link>
             <button
@@ -234,10 +231,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               )}
             </button>
             {links.header.link && (
-              <Link
-                to={links.header.link.to}
-                className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
+              <Link to={links.header.link.to} className={navLinkClass}>
                 {links.header.link.label}
               </Link>
             )}
@@ -335,11 +329,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </div>
           <nav className="flex gap-6">
             {links.footer.map((link) => (
-              <Link
-                key={link.to}
-                to={link.to}
-                className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
+              <Link key={link.to} to={link.to} className={navLinkClass}>
                 {link.label}
               </Link>
             ))}
@@ -357,6 +347,9 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     </div>
   );
 }
+
+const navLinkClass =
+  "text-sm font-medium text-muted-foreground transition-colors hover:text-foreground";
 
 type LandingCourse =
   Route.ComponentProps["loaderData"]["featuredCourses"][number];
